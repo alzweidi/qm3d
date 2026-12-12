@@ -1,5 +1,4 @@
 // @vitest-environment jsdom
-import React from 'react';
 import { describe, it, expect, vi } from 'vitest';
 import { render, screen, fireEvent } from '@testing-library/react';
 import Controls from '../../src/components/controls.jsx';
@@ -29,7 +28,7 @@ function renderControls(overrides = {}) {
     densityScale: 1.2, setDensityScale: vi.fn(),
     showPhase: true, setShowPhase: vi.fn(),
     // actions
-    running: true, setRunning: vi.fn(),
+    running: true, onToggleRunning: vi.fn(),
     onAddPacket: vi.fn(),
     onResetPsi: vi.fn(),
     onPresetFree: vi.fn(),
@@ -46,6 +45,8 @@ function renderControls(overrides = {}) {
 describe('Controls component', () => {
   it('invokes handlers for buttons', () => {
     const p = renderControls();
+    fireEvent.click(screen.getByRole('button', { name: 'pause' }));
+    expect(p.onToggleRunning).toHaveBeenCalledTimes(1);
     fireEvent.click(screen.getByText(/add packet/i));
     expect(p.onAddPacket).toHaveBeenCalledTimes(1);
     fireEvent.click(screen.getByText(/reset ψ/i));

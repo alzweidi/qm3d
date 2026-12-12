@@ -8,14 +8,8 @@ function createOffscreenRenderer(width, height, dpr = 1, preserve = false) {
     powerPreference: 'high-performance'
   });
 
-  if ("outputColorSpace" in renderer && THREE.SRGBColorSpace) {
-    renderer.outputColorSpace = THREE.SRGBColorSpace;
-  } else if ("outputEncoding" in renderer && THREE.sRGBEncoding) {
-    renderer.outputEncoding = THREE.sRGBEncoding;
-  }
-  if ("NoToneMapping" in THREE) {
-    renderer.toneMapping = THREE.NoToneMapping;
-  }
+  renderer.outputColorSpace = THREE.SRGBColorSpace;
+  renderer.toneMapping = THREE.NoToneMapping;
 
   renderer.setPixelRatio(dpr);
   renderer.setSize(width, height, false);
@@ -136,16 +130,7 @@ export async function captureScreenshot({ scene, camera, points, renderer, width
   const rtH = Math.max(1, Math.ceil(height * safeScale));
   const rt = new THREE.WebGLRenderTarget(rtW, rtH, { depthBuffer: true, stencilBuffer: false });
   // ensure render target stores sRGB so readback matches on-screen appearance
-  try {
-    if (rt && rt.texture) {
-      if (THREE?.SRGBColorSpace && 'colorSpace' in rt.texture) {
-        rt.texture.colorSpace = THREE.SRGBColorSpace;
-      } else if (THREE?.sRGBEncoding && 'encoding' in rt.texture) {
-        // fallback for older three versions
-        rt.texture.encoding = THREE.sRGBEncoding;
-      }
-    }
-  } catch (_) { /* no-op */ }
+  rt.texture.colorSpace = THREE.SRGBColorSpace;
 
   // Option A diagnostic: force pixel ratio = 1 for the main renderer during RT render
   const prevDpr = renderer.getPixelRatio?.();

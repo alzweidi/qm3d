@@ -34,10 +34,10 @@ summer boredom + wanting to relearn some physics. i saw a few open‑source 2d t
 
 ## install & run
 
-prereqs: node 20.19+ recommended.
+use node.js 24 (see `.nvmrc`) and a browser with webgl 2 enabled.
 
 ```bash
-npm i
+npm ci
 npm run dev
 ```
 

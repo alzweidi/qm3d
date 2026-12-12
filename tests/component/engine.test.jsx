@@ -1,5 +1,4 @@
 // @vitest-environment jsdom
-import React from 'react';
 import { beforeAll, describe, it, expect, vi } from 'vitest';
 import { render, screen, fireEvent, within, waitFor } from '@testing-library/react';
 
@@ -67,6 +66,10 @@ import QuantumWaveEngine from '../../src/components/engine.jsx';
 import * as Vis from '../../src/rendering/visualisation.js';
 import * as Quantum from '../../src/physics/quantum.js';
 
+function getSlider(label) {
+  return within(screen.getByText(label).nextElementSibling).getByRole('slider');
+}
+
 describe('QuantumWaveEngine (mocked visualisation)', () => {
   it('toggling phase hue updates shader uniform', async () => {
     render(<QuantumWaveEngine />);
@@ -89,6 +92,11 @@ describe('QuantumWaveEngine (mocked visualisation)', () => {
 
     // uShowPhase should switch to 0 (via effect)
     await waitFor(() => expect(cloud.material.uniforms.uShowPhase.value).toBe(0));
+
+    fireEvent.change(getSlider(/domain l =/i), { target: { value: '12' } });
+    const rebuilt = Vis.__getLastPointCloud();
+    expect(rebuilt).not.toBe(cloud);
+    expect(rebuilt.material.uniforms.uShowPhase.value).toBe(0);
   });
 
   it('renders an FPS overlay in the main view', async () => {
@@ -113,7 +121,7 @@ describe('QuantumWaveEngine (mocked visualisation)', () => {
     const utils = within(mainCard);
 
     // Pause
-    const toggleBtn = utils.getByText(/pause|run/i);
+    const toggleBtn = utils.getByRole('button', { name: 'pause' });
     expect(toggleBtn).toBeTruthy();
     fireEvent.click(toggleBtn); // running -> paused
 
@@ -121,14 +129,15 @@ describe('QuantumWaveEngine (mocked visualisation)', () => {
 
     // Simulate tab hidden
     Object.defineProperty(document, 'hidden', { value: true, configurable: true });
-    document.dispatchEvent(new Event('visibilitychange'));
+    fireEvent(document, new Event('visibilitychange'));
 
     await waitFor(() => expect(utils.getByText(/\bidle\b/i)).toBeTruthy());
 
     // Back to visible and run again
     Object.defineProperty(document, 'hidden', { value: false, configurable: true });
-    document.dispatchEvent(new Event('visibilitychange'));
-    fireEvent.click(utils.getByText(/pause|run/i)); // paused -> running
+    fireEvent(document, new Event('visibilitychange'));
+    expect(utils.getByText(/\bpaused\b/i)).toBeVisible();
+    fireEvent.click(utils.getByRole('button', { name: 'run' })); // paused -> running
 
     await waitFor(() => {
       const maybeFps = utils.queryByText(/\bfps\s+\d+\.\d\b/i);
@@ -176,18 +185,7 @@ describe('QuantumWaveEngine (mocked visualisation)', () => {
 
     await waitFor(() => expect(Vis.__getLastPointCloud()).toBeTruthy());
 
-    // Find Controls card
-    const controlsHeading = screen.getByRole('heading', { name: /controls/i });
-    const controlsCard = controlsHeading.closest('.card');
-    const withinControls = within(controlsCard);
-
-    // Locate k0x slider and set to a very large value to trigger clamp
-    const k0xLabel = withinControls.getByText(/k0x\s*=/i);
-    const k0xRow = k0xLabel.closest('div');
-    const k0xInput = k0xRow?.nextElementSibling?.querySelector('input[type="range"]');
-    expect(k0xInput).toBeTruthy();
-    // Change to an out-of-range value
-    fireEvent.change(k0xInput, { target: { value: '9999' } });
+    fireEvent.change(getSlider(/k0x =/i), { target: { value: '9999' } });
 
     // Click the main panel 'add packet'
     const mainCard = document.querySelector(String.raw`.lg\:col-span-2.card.p-4`);
@@ -205,24 +203,24 @@ describe('QuantumWaveEngine (mocked visualisation)', () => {
     expect(Math.abs(kxArg)).toBeLessThanOrEqual(kMax + 1e-12);
   });
 
+  it('updates the default wave number and clamps packet positions on a smaller domain', () => {
+    render(<QuantumWaveEngine />);
+    fireEvent.change(getSlider(/centre x =/i), { target: { value: '4' } });
+    fireEvent.change(getSlider(/domain l =/i), { target: { value: '6' } });
+    expect(screen.getByText('centre x = 3.00')).toBeVisible();
+    const kDefault = 2 * Math.PI / (8 * (6 / 32));
+    expect(screen.getByText(`k0x = ${kDefault.toFixed(1)}`)).toBeVisible();
+  });
+
   it('re-clamps k0 when grid spacing increases (L larger)', async () => {
     const spy = vi.spyOn(Quantum, 'addPacket3D');
     render(<QuantumWaveEngine />);
 
     await waitFor(() => expect(Vis.__getLastPointCloud()).toBeTruthy());
 
-    // Increase L via Controls to reduce kMax
-    const controlsHeading = screen.getByRole('heading', { name: /controls/i });
-    const controlsCard = controlsHeading.closest('.card');
-    const { getByText } = within(controlsCard);
-
-    // Find domain slider row by label containing 'domain l'
-    const lLabel = getByText(/domain l/i);
-    const lRow = lLabel.closest('div');
-    const lInput = lRow?.nextElementSibling?.querySelector('input[type="range"]');
-    expect(lInput).toBeTruthy();
-    // Set L to 16 (from min 6 to max 16 per component)
-    fireEvent.change(lInput, { target: { value: '16' } });
+    // Choose a wave number that only fits in the original domain.
+    fireEvent.change(getSlider(/k0x =/i), { target: { value: '8' } });
+    fireEvent.change(getSlider(/domain l =/i), { target: { value: '16' } });
 
     // Now click add packet, engine will clamp again
     const mainCard = document.querySelector(String.raw`.lg\:col-span-2.card.p-4`);
@@ -235,6 +233,6 @@ describe('QuantumWaveEngine (mocked visualisation)', () => {
     const N = 32, L = 16;
     const dx = L / N;
     const kMax = Math.PI / dx * 0.9; // ~5.6549
-    expect(Math.abs(kxArg)).toBeLessThanOrEqual(kMax + 1e-12);
+    expect(kxArg).toBeCloseTo(kMax, 12);
   });
 });

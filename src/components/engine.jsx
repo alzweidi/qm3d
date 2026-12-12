@@ -1,7 +1,7 @@
 // main quantum wave engine component
 // orchestrates physics simulation, rendering, and user interface
 
-import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Controls from './controls.jsx';
 import { runFFTSelfTests } from '../physics/fft.js';
 import { 
@@ -32,8 +32,18 @@ import {
   disposeThreeJS
 } from '../rendering/visualisation.js';
 import { captureScreenshot, startRecording } from '../rendering/capture.js';
+import { setPhaseColouring } from '../rendering/shaders.js';
 import ProfilerHUD from '../profiler/ProfilerHUD.jsx';
 import { useProfilerEnabled } from '../profiler/store.js';
+
+function waveNumberLimits(dx) {
+  const nyquist = Math.PI / dx;
+  const targetPPW = 8;
+  return {
+    kMax: 0.9 * nyquist,
+    kDefault: Math.min(0.6 * nyquist, (2 * Math.PI) / (targetPPW * dx)),
+  };
+}
 
 export default function QuantumWaveEngine() {
   // simulation parameters
@@ -42,7 +52,7 @@ export default function QuantumWaveEngine() {
   const dx = useMemo(() => L / N, [L, N]);
   const [dtScale, setDtScale] = useState(0.08);
   const dt = dtScale * dx * dx;
-  const kMax = useMemo(() => Math.PI / dx * 0.9, [dx]);
+  const { kMax, kDefault } = waveNumberLimits(dx);
   const [stepsPerFrame, setStepsPerFrame] = useState(1);
 
   // absorbing boundaries
@@ -51,12 +61,6 @@ export default function QuantumWaveEngine() {
 
   // wave packet parameters
   const [sigma, setSigma] = useState(0.6);
-  const targetPPW = 8;
-  const kDefault = useMemo(() => {
-    const kMaxSafe = Math.PI / dx * 0.6;
-    const kPpw = (2 * Math.PI) / (targetPPW * dx);
-    return Math.min(kMaxSafe, kPpw);
-  }, [dx]);
   const [k0x, setK0x] = useState(kDefault);
   const [k0y, setK0y] = useState(0);
   const [k0z, setK0z] = useState(0);
@@ -76,15 +80,21 @@ export default function QuantumWaveEngine() {
 
   // refs for dom and three.js
   const mountRef = useRef(null);
-  const threeRefs = useRef({});
+  const threeRef = useRef({});
   const maxDRef = useRef(1e-9);
   const recorderRef = useRef(null);
   const recordTimerRef = useRef(null);
 
-  const [fpsDisplay, setFpsDisplay] = useState({ mode: 'running', fps: 0 });
+  const [hidden, setHidden] = useState(() => !!globalThis.document?.hidden);
+  const [fps, setFps] = useState(0);
   const fpsEMARef = useRef(0);
   const lastTimeRef = useRef(0);
   const lastUiUpdateRef = useRef(0);
+
+  function toggleRunning() {
+    setFps(0);
+    setRunning(r => !r);
+  }
 
   const recTimeLabel = useMemo(() => {
     const s = recordElapsedSec;
@@ -104,11 +114,11 @@ export default function QuantumWaveEngine() {
 
   // physics arrays
   const size = useMemo(() => N * N * N, [N]);
-  const psiRe = useRef(new Float32Array(size));
-  const psiIm = useRef(new Float32Array(size));
-  const V = useRef(new Float32Array(size));
-  const expK = useRef(new Float32Array(2 * size));
-  const expVh = useRef(new Float32Array(2 * size));
+  const psiReRef = useRef(new Float32Array(size));
+  const psiImRef = useRef(new Float32Array(size));
+  const potentialRef = useRef(new Float32Array(size));
+  const expKRef = useRef(new Float32Array(2 * size));
+  const expVhRef = useRef(new Float32Array(2 * size));
   const capS2Ref = useRef(new Float32Array(size));
   const capActiveRef = useRef(false);
   const normFrameCounterRef = useRef(0);
@@ -123,19 +133,19 @@ export default function QuantumWaveEngine() {
   const pXRef = useRef(new Float32Array(N));
   const pYRef = useRef(new Float32Array(N));
   const pZRef = useRef(new Float32Array(N));
-  const scratchRe = useRef(new Float32Array(N));
-  const scratchIm = useRef(new Float32Array(N));
+  const scratchReRef = useRef(new Float32Array(N));
+  const scratchImRef = useRef(new Float32Array(N));
 
   // coordinate and k-space arrays
   const coord = useMemo(() => createCoordinateArray(N, L), [N, L]);
   const kArrays = useMemo(() => createKSpaceArrays(N, L), [N, L]);
 
   const updateVisualisation = useCallback(() => {
-    const { ampAttr, phaseAttr } = threeRefs.current;
+    const { ampAttr, phaseAttr } = threeRef.current;
     if (ampAttr && phaseAttr) {
       updatePointCloud(
-        psiRe.current,
-        psiIm.current,
+        psiReRef.current,
+        psiImRef.current,
         ampAttr,
         phaseAttr,
         maxDRef,
@@ -147,8 +157,8 @@ export default function QuantumWaveEngine() {
 
   const rebuildPotentialExponentials = useCallback(() => {
     buildPotentialExponentials(
-      expVh.current,
-      V.current,
+      expVhRef.current,
+      potentialRef.current,
       capS2Ref.current,
       dt,
       absorbStrength
@@ -156,7 +166,7 @@ export default function QuantumWaveEngine() {
   }, [dt, absorbStrength]);
 
   const initialiseVisualisation = useCallback(() => {
-    disposeThreeJS(threeRefs.current);
+    disposeThreeJS(threeRef.current);
 
     const threeObjects = initialiseThreeJS(mountRef.current, L);
     const pointCloudObjects = createQuantumPointCloud(
@@ -167,7 +177,7 @@ export default function QuantumWaveEngine() {
     threeObjects.scene.add(pointCloudObjects.points);
     threeObjects.scene.add(boxHelper);
 
-    threeRefs.current = {
+    threeRef.current = {
       ...threeObjects,
       ...pointCloudObjects,
       boxHelper
@@ -189,11 +199,11 @@ export default function QuantumWaveEngine() {
   // initialise arrays when n or l changes
   useEffect(() => {
     const newSize = N * N * N;
-    psiRe.current = new Float32Array(newSize);
-    psiIm.current = new Float32Array(newSize);
-    V.current = new Float32Array(newSize);
-    expK.current = new Float32Array(2 * newSize);
-    expVh.current = new Float32Array(2 * newSize);
+    psiReRef.current = new Float32Array(newSize);
+    psiImRef.current = new Float32Array(newSize);
+    potentialRef.current = new Float32Array(newSize);
+    expKRef.current = new Float32Array(2 * newSize);
+    expVhRef.current = new Float32Array(2 * newSize);
 
     gXRef.current = new Float32Array(N);
     gYRef.current = new Float32Array(N);
@@ -201,38 +211,31 @@ export default function QuantumWaveEngine() {
     pXRef.current = new Float32Array(N);
     pYRef.current = new Float32Array(N);
     pZRef.current = new Float32Array(N);
-    scratchRe.current = new Float32Array(N);
-    scratchIm.current = new Float32Array(N);
+    scratchReRef.current = new Float32Array(N);
+    scratchImRef.current = new Float32Array(N);
 
-    V.current.fill(0);
-    psiRe.current.fill(0);
-    psiIm.current.fill(0);
+    potentialRef.current.fill(0);
+    psiReRef.current.fill(0);
+    psiImRef.current.fill(0);
     maxDRef.current = 1e-9;
 
     initialiseVisualisation();
   }, [N, L, initialiseVisualisation]);
 
-  // clamp packet center positions to domain
-  useEffect(() => {
-    const clamp = (v) => Math.max(-L/2, Math.min(L/2, v));
-    setX0(x => clamp(x));
-    setY0(y => clamp(y));
-    setZ0(z => clamp(z));
-  }, [L]);
-
-  useEffect(() => {
-    const clamp = (v) => Math.max(-kMax, Math.min(kMax, v));
-    setK0x(k => clamp(k));
-    setK0y(k => clamp(k));
-    setK0z(k => clamp(k));
-  }, [kMax]);
-
-  const prevKDefaultRef = useRef(kDefault);
-  useEffect(() => {
-    const eps = 1e-6;
-    setK0x(v => (Math.abs(v - prevKDefaultRef.current) < eps ? kDefault : v));
-    prevKDefaultRef.current = kDefault;
-  }, [kDefault]);
+  // Apply the new slider bounds in the same render as the grid change.
+  function changeGrid(nextN, nextL) {
+    const next = waveNumberLimits(nextL / nextN);
+    const clampPosition = (v) => Math.max(-nextL / 2, Math.min(nextL / 2, v));
+    const clampK = (v) => Math.max(-next.kMax, Math.min(next.kMax, v));
+    setN(nextN);
+    setL(nextL);
+    setX0(clampPosition);
+    setY0(clampPosition);
+    setZ0(clampPosition);
+    setK0x(v => Math.abs(v - kDefault) < 1e-6 ? next.kDefault : clampK(v));
+    setK0y(clampK);
+    setK0z(clampK);
+  }
 
   const absorbStrengthRef = useRef(absorbStrength);
   useEffect(() => {
@@ -253,35 +256,32 @@ export default function QuantumWaveEngine() {
 
   // update kinetic exponentials
   useEffect(() => {
-    buildKineticExponentials(expK.current, kArrays, N, dt);
+    buildKineticExponentials(expKRef.current, kArrays, N, dt);
   }, [N, L, dt, kArrays]);
 
   const renderOnce = useCallback(() => {
-    const { renderer, scene, camera, controls } = threeRefs.current;
+    const { renderer, scene, camera, controls } = threeRef.current;
     renderScene(renderer, scene, camera, controls);
   }, []);
 
   const renderDirect = useCallback(() => {
-    const { renderer, scene, camera } = threeRefs.current;
+    const { renderer, scene, camera } = threeRef.current;
     if (renderer && scene && camera) {
       renderer.render(scene, camera);
     }
   }, []);
 
-  // update visualisation when showPhase changes
+  // A grid change creates a new material, so apply the current phase setting again.
   useEffect(() => {
-    const uShow = threeRefs.current?.points?.material?.uniforms?.uShowPhase;
-    if (uShow) {
-      uShow.value = showPhase ? 1 : 0;
-    }
+    setPhaseColouring(threeRef.current.material, showPhase);
     updateVisualisation();
     renderOnce();
-  }, [showPhase, updateVisualisation, renderOnce]);
+  }, [N, L, showPhase, updateVisualisation, renderOnce]);
 
   // handle window resize
   useEffect(() => {
     const onWindowResize = () => {
-      const { renderer, camera, points } = threeRefs.current;
+      const { renderer, camera, points } = threeRef.current;
       handleResize(renderer, camera, mountRef.current, points);
       renderOnce();
     };
@@ -290,14 +290,13 @@ export default function QuantumWaveEngine() {
 
     return () => {
       globalThis.window?.removeEventListener('resize', onWindowResize);
-      disposeThreeJS(threeRefs.current);
+      disposeThreeJS(threeRef.current);
     };
   }, [renderOnce]);
 
 
   useEffect(() => {
     if (isRecording) {
-      setRecordElapsedSec(0);
       const id = setInterval(() => setRecordElapsedSec((v) => v + 1), 1000);
       recordTimerRef.current = id;
       return () => {
@@ -307,21 +306,6 @@ export default function QuantumWaveEngine() {
     }
     return undefined;
   }, [isRecording]);
-
-  useEffect(() => {
-    if (typeof document !== 'undefined' && document.hidden) {
-      setFpsDisplay({ mode: 'idle', fps: 0 });
-      lastTimeRef.current = 0;
-      return;
-    }
-    if (running) {
-      setFpsDisplay((prev) => ({ mode: 'running', fps: prev.fps || 0 }));
-    } else {
-      setFpsDisplay({ mode: 'paused', fps: 0 });
-      lastTimeRef.current = 0;
-    }
-  }, [running]);
-
 
   // animation loop
   useEffect(() => {
@@ -336,7 +320,7 @@ export default function QuantumWaveEngine() {
         fpsEMARef.current = ema;
         const lu = lastUiUpdateRef.current || 0;
         if (!lu || (t - lu) >= 250) {
-          setFpsDisplay({ mode: 'running', fps: ema });
+          setFps(ema);
           lastUiUpdateRef.current = t;
         }
       }
@@ -346,19 +330,19 @@ export default function QuantumWaveEngine() {
     const stepPhysics = () => {
       for (let s = 0; s < stepsPerFrame; s++) {
         timeStep(
-          psiRe.current,
-          psiIm.current,
-          expVh.current,
-          expK.current,
+          psiReRef.current,
+          psiImRef.current,
+          expVhRef.current,
+          expKRef.current,
           N,
-          scratchRe.current,
-          scratchIm.current
+          scratchReRef.current,
+          scratchImRef.current
         );
       }
     };
 
     const recordFrameIfNeeded = () => {
-      const { scene, camera } = threeRefs.current;
+      const { scene, camera } = threeRef.current;
       if (recorderRef.current && scene && camera) {
         recorderRef.current.renderFrame(scene, camera);
       }
@@ -374,7 +358,7 @@ export default function QuantumWaveEngine() {
 
       if (running) {
         updateFps(t);
-        const { controls } = threeRefs.current;
+        const { controls } = threeRef.current;
         controls?.update();
         stepPhysics();
 
@@ -383,10 +367,10 @@ export default function QuantumWaveEngine() {
           const isCapActive = (absorbStrengthRef.current > 0) && capActiveRef.current;
           if (autoRenormRef.current && !isCapActive) {
             const cellVol = dx * dx * dx;
-            const norm = calculateNorm(psiRe.current, psiIm.current, cellVol);
+            const norm = calculateNorm(psiReRef.current, psiImRef.current, cellVol);
             const relErr = Math.abs(norm - 1);
             if (relErr > normThresholdRef.current) {
-              renormalize(psiRe.current, psiIm.current, cellVol);
+              renormalize(psiReRef.current, psiImRef.current, cellVol);
             }
           }
         }
@@ -401,20 +385,21 @@ export default function QuantumWaveEngine() {
     const onControlsChange = () => {
       if (!running) renderDirect();
       {
-        const { scene, camera } = threeRefs.current;
+        const { scene, camera } = threeRef.current;
         if (recorderRef.current && scene && camera) {
           recorderRef.current.renderFrame(scene, camera);
         }
       }
     };
 
-    const { controls } = threeRefs.current;
+    const { controls } = threeRef.current;
     controls?.addEventListener?.('change', onControlsChange);
 
     const onVis = () => {
       if (typeof document !== 'undefined') {
+        setHidden(document.hidden);
         if (document.hidden) {
-          setFpsDisplay({ mode: 'idle', fps: 0 });
+          setFps(0);
           lastTimeRef.current = 0;
         } else if (running && !raf) {
           lastTimeRef.current = 0;
@@ -431,7 +416,6 @@ export default function QuantumWaveEngine() {
       lastTimeRef.current = 0;
       raf = requestAnimationFrame(tick);
     } else {
-      setFpsDisplay({ mode: 'paused', fps: 0 });
       renderOnce();
     }
 
@@ -446,27 +430,27 @@ export default function QuantumWaveEngine() {
 
   // potential preset functions
   function handlePresetFree() {
-    presetFree(V.current);
+    presetFree(potentialRef.current);
     rebuildPotentialExponentials();
   }
 
   function handlePresetPlaneBarrier() {
-    presetPlaneBarrier(V.current, coord, N);
+    presetPlaneBarrier(potentialRef.current, coord, N);
     rebuildPotentialExponentials();
   }
 
   function handlePresetBoxWell() {
-    presetBoxWell(V.current, coord, N, L);
+    presetBoxWell(potentialRef.current, coord, N, L);
     rebuildPotentialExponentials();
   }
 
   function handlePresetSphere() {
-    presetSphere(V.current, coord, N, L);
+    presetSphere(potentialRef.current, coord, N, L);
     rebuildPotentialExponentials();
   }
 
   function handlePresetHarmonic() {
-    presetHarmonic(V.current, coord, N);
+    presetHarmonic(potentialRef.current, coord, N);
     rebuildPotentialExponentials();
   }
 
@@ -476,8 +460,8 @@ export default function QuantumWaveEngine() {
     const kky = clampK(k0y);
     const kkz = clampK(k0z);
     addPacket3D(
-      psiRe.current,
-      psiIm.current,
+      psiReRef.current,
+      psiImRef.current,
       coord,
       N,
       x0, y0, z0,
@@ -492,21 +476,21 @@ export default function QuantumWaveEngine() {
       pZRef.current
     );
     const cellVol = dx * dx * dx;
-    renormalize(psiRe.current, psiIm.current, cellVol);
+    renormalize(psiReRef.current, psiImRef.current, cellVol);
     updateVisualisation();
     renderOnce();
   }
 
   function handleResetPsi() {
-    psiRe.current.fill(0);
-    psiIm.current.fill(0);
+    psiReRef.current.fill(0);
+    psiImRef.current.fill(0);
     maxDRef.current = 1e-9;
     updateVisualisation();
     renderOnce();
   }
 
   async function handleScreenshot() {
-    const { scene, camera, points, renderer } = threeRefs.current;
+    const { scene, camera, points, renderer } = threeRef.current;
     if (!scene || !camera) return;
     const { width, height } = getCaptureSize(3840);
     const ts = new Date();
@@ -524,12 +508,13 @@ export default function QuantumWaveEngine() {
 
   function handleStartRecording() {
     if (recorderRef.current) return;
-    const { scene, camera, points } = threeRefs.current;
+    const { scene, camera, points } = threeRef.current;
     if (!scene || !camera) return;
     const { width, height } = getCaptureSize(1920);
     try {
       const session = startRecording({ scene, camera, points, width, height, dpr: 1, fps: 60, ssaa: 2, videoBitsPerSecond: 35000000 });
       recorderRef.current = session;
+      setRecordElapsedSec(0);
       setIsRecording(true);
     } catch (e) {
       console.error(e);
@@ -575,20 +560,13 @@ export default function QuantumWaveEngine() {
     }
   }, []);
 
-  const isRunningHud = fpsDisplay.mode === 'running';
-  let fpsLabel;
-  if (isRunningHud) {
-    fpsLabel = `fps ${fpsDisplay.fps.toFixed(1)}`;
-  } else if (fpsDisplay.mode === 'paused') {
-    fpsLabel = 'paused';
-  } else {
-    fpsLabel = 'idle';
-  }
-  const barPct = isRunningHud ? Math.min(100, Math.max(0, (fpsDisplay.fps / 60) * 100)) : 0;
+  const isRunningHud = running && !hidden;
+  const fpsLabel = hidden ? 'idle' : running ? `fps ${fps.toFixed(1)}` : 'paused';
+  const barPct = isRunningHud ? Math.min(100, Math.max(0, (fps / 60) * 100)) : 0;
   let barVar = '--error';
   if (isRunningHud) {
-    if (fpsDisplay.fps >= 55) barVar = '--success';
-    else if (fpsDisplay.fps >= 30) barVar = '--warning';
+    if (fps >= 55) barVar = '--success';
+    else if (fps >= 30) barVar = '--warning';
   }
 
   return (
@@ -628,7 +606,7 @@ export default function QuantumWaveEngine() {
           <div className="flex gap-2 mt-3 flex-wrap">
             <button 
               className={`btn ${running ? 'btn--primary' : 'btn--secondary'}`} 
-              onClick={() => setRunning(r => !r)}
+              onClick={toggleRunning}
             >
               {running ? "pause" : "run"}
             </button>
@@ -705,8 +683,8 @@ export default function QuantumWaveEngine() {
         </div>
 
         <Controls
-          N={N} setN={setN}
-          L={L} setL={setL}
+          N={N} setN={n => changeGrid(n, L)}
+          L={L} setL={l => changeGrid(N, l)}
           dtScale={dtScale} setDtScale={setDtScale}
           dt={dt}
           kMax={kMax}
@@ -723,7 +701,7 @@ export default function QuantumWaveEngine() {
           z0={z0} setZ0={setZ0}
           densityScale={densityScale} setDensityScale={setDensityScale}
           showPhase={showPhase} setShowPhase={setShowPhase}
-          running={running} setRunning={setRunning}
+          running={running} onToggleRunning={toggleRunning}
           onAddPacket={handleAddPacket}
           onResetPsi={handleResetPsi}
           onPresetFree={handlePresetFree}

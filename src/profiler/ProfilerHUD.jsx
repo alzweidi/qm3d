@@ -1,4 +1,3 @@
-import React from 'react';
 import { useProfilerEnabled, useProfilerSnapshot } from './store.js';
 
 function formatF(f) { return Number.isFinite(f) ? f.toFixed(1) : '0.0'; }

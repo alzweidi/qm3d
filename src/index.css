@@ -1,6 +1,9 @@
-@tailwind base;
-@tailwind components;
-@tailwind utilities;
+@import "tailwindcss";
+
+@theme {
+  --font-sans: Inter, system-ui, "Segoe UI", Roboto, "Helvetica Neue", Arial, "Noto Sans", sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
+}
 
 /* theme tokens: dark-only for now */
 :root {
@@ -45,11 +48,12 @@
   body {
     background: var(--bg);
     color: var(--text-1);
-    font-family: Inter, system-ui, Segoe UI, Roboto, Helvetica Neue, Arial, Noto Sans, sans-serif;
+    font-family: var(--font-sans);
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
     text-rendering: optimizeLegibility;
   }
+  button:enabled { cursor: pointer; }
   h1, h2, h3, h4, h5, h6 { color: var(--text-1); letter-spacing: 0.01em; }
   p, small { color: var(--text-2); }
   a { color: var(--accent); }

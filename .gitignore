@@ -70,9 +70,8 @@ jspm_packages/
 # Nuxt.js build / generate output
 .nuxt
 
-# gatsby files
+# caches
 .cache/
-public
 
 # storybook build outputs
 .out

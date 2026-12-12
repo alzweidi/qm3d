@@ -8,14 +8,14 @@ By participating, you agree to abide by our Code of Conduct (see `CODE_OF_CONDUC
 
 ## Prerequisites
 
-- Node.js 20.19+ recommended
-- npm (or pnpm/yarn). The repo uses npm scripts; pnpm is preferred if you use it locally.
+- Use Node.js 24 to match CI (see `.nvmrc`).
+- Use npm with the committed `package-lock.json`.
 
 ## Getting started
 
 ```bash
 # install deps
-npm install
+npm ci
 
 # start dev server
 npm run dev
@@ -30,6 +30,7 @@ npm run test
 npm run test:component
 
 # run E2E tests (Playwright)
+npx playwright install chromium
 npm run test:e2e
 ```
 

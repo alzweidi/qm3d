@@ -80,6 +80,10 @@ export const shaderUniforms = {
   uMaxPointSize: { value: 64 }
 };
 
+export function setPhaseColouring(material, enabled) {
+  material.uniforms.uShowPhase.value = enabled ? 1 : 0;
+}
+
 /**
  * create shader material for quantum wave visualisation
  * @param {number} maxPointSize - maximum point size supported by GPU
