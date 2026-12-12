@@ -1,351 +1,290 @@
-// UI controls component for quantum wave simulation parameters
-// handles all user interface elements and parameter management
-
+import { useState } from 'react';
+import {
+  BoundingBoxIcon, CaretDownIcon, ChartLineIcon, CubeIcon, EyeIcon, GridFourIcon, WaveSineIcon,
+} from '@phosphor-icons/react';
 import { useProfilerControls } from '../profiler/store.js';
 
-/**
- * reusable control component with label and input
- */
-const Control = ({ label, children }) => (
-  <div className="flex items-center justify-between gap-3 py-1.5">
-    <div className="text-sm text-slate-200/90 w-48 font-medium">{label}</div>
-    <div className="flex-1">{children}</div>
-  </div>
-);
+import { potentialModels } from '../physics/potentials.js';
+import { PotentialGallery } from './potentialGallery.jsx';
+import { Observables, PotentialProfile, SlitReadout } from './measurements.jsx';
 
-/**
- * main controls panel component
- */
-export default function Controls({
-  // simulation parameters
-  N, setN,
-  L, setL,
-  dtScale, setDtScale,
-  dt,
-  kMax,
-  stepsPerFrame, setStepsPerFrame,
-  
-  // absorbing boundaries
-  absorbFrac, setAbsorbFrac,
-  absorbStrength, setAbsorbStrength,
-  
-  // wave packet parameters
-  sigma, setSigma,
-  k0x, setK0x,
-  k0y, setK0y,
-  k0z, setK0z,
-  amp, setAmp,
-  x0, setX0,
-  y0, setY0,
-  z0, setZ0,
-  
-  // visualisation
-  densityScale, setDensityScale,
-  showPhase, setShowPhase,
-  
-  // control actions
-  running, onToggleRunning,
-  onAddPacket,
-  onResetPsi,
-  onPresetFree,
-  onPresetPlaneBarrier,
-  onPresetBoxWell,
-  onPresetSphere,
-  onPresetHarmonic
-}) {
-  const { enabled: profilerEnabled, setEnabled: setProfilerEnabled } = useProfilerControls();
+export const potentials = [...potentialModels, { id: 'custom', name: 'custom formula', params: [] }];
+function Section({ icon: Icon, title, children, expanded = false, onToggle }) {
   return (
-    <div className="card p-4">
-      <h2 className="section-title text-base mb-2">controls</h2>
+    <details className="section" open={expanded} onToggle={onToggle}>
+      <summary><Icon size={19} />{title}<CaretDownIcon className="chevron" size={15} /></summary>
+      <div className="section-body">{children}</div>
+    </details>
+  );
+}
 
-      {/* simulation parameters */}
-      <Control label={`grid n = ${N}`}>
-        <input 
-          type="range" 
-          min={32} 
-          max={64} 
-          step={32} 
-          value={N} 
-          onChange={e => setN(Number.parseInt(e.target.value, 10))} 
-          className="w-full"
-        />
-      </Control>
-      
-      <Control label={`domain l = ${L.toFixed(1)}`}>
-        <input 
-          type="range" 
-          min={6} 
-          max={16} 
-          step={0.5} 
-          value={L} 
-          onChange={e => setL(Number.parseFloat(e.target.value))} 
-          className="w-full"
-        />
-      </Control>
-      
-      <Control label={`dt scale = ${dtScale.toFixed(3)} (dt≈${dt.toExponential(1)})`}>
-        <input 
-          type="range" 
-          min={0.02} 
-          max={0.15} 
-          step={0.001} 
-          value={dtScale} 
-          onChange={e => setDtScale(Number.parseFloat(e.target.value))} 
-          className="w-full"
-        />
-      </Control>
-      
-      <Control label={`Steps/frame = ${stepsPerFrame}`}>
-        <input 
-          type="range" 
-          min={1} 
-          max={4} 
-          step={1} 
-          value={stepsPerFrame} 
-          onChange={e => setStepsPerFrame(Number.parseInt(e.target.value, 10))} 
-          className="w-full"
-        />
-      </Control>
+function ValueInput({ name, value, min, max, step, digits, onChange, scale = 1 }) {
+  const [draft, setDraft] = useState(null);
+  function bounded(text) {
+    const clamped = Math.max(min, Math.min(max, Number(text) / scale));
+    // Keep the typed readout and its range slider on the same increments.
+    if (step === 'any') return clamped;
+    const snapped = min + Math.round((clamped - min) / step) * step;
+    return Number(snapped.toFixed(8));
+  }
+  return (
+    <input aria-label={name} type="number" min={min * scale} max={max * scale}
+      step={step === 'any' ? step : step * scale}
+      value={draft ?? (value * scale).toFixed(digits)}
+      onChange={e => {
+        const text = e.target.value;
+        setDraft(text);
+        if (step === 'any' && text !== '') onChange(bounded(text));
+      }}
+      onFocus={e => e.target.select()}
+      onBlur={() => {
+        if (step !== 'any' && draft) onChange(bounded(draft));
+        setDraft(null);
+      }}
+      onKeyDown={e => { if (e.key === 'Enter') e.target.blur(); }} />
+  );
+}
 
-      <div className="divider my-3" />
-
-      {/* wave packet parameters */}
-      <h3 className="section-title text-sm mb-1">packet</h3>
-      
-      <Control label={`σ = ${sigma.toFixed(2)}`}>
-        <input 
-          type="range" 
-          min={0.3} 
-          max={1.5} 
-          step={0.05} 
-          value={sigma} 
-          onChange={e => setSigma(Number.parseFloat(e.target.value))} 
-          className="w-full"
-        />
-      </Control>
-      
-      <Control label={`centre x = ${x0.toFixed(2)}`}>
-        <input 
-          type="range" 
-          min={-L/2} 
-          max={L/2} 
-          step={0.1} 
-          value={x0} 
-          onChange={e => setX0(Number.parseFloat(e.target.value))} 
-          className="w-full"
-        />
-      </Control>
-      
-      <Control label={`centre y = ${y0.toFixed(2)}`}>
-        <input 
-          type="range" 
-          min={-L/2} 
-          max={L/2} 
-          step={0.1} 
-          value={y0} 
-          onChange={e => setY0(Number.parseFloat(e.target.value))} 
-          className="w-full"
-        />
-      </Control>
-      
-      <Control label={`centre z = ${z0.toFixed(2)}`}>
-        <input 
-          type="range" 
-          min={-L/2} 
-          max={L/2} 
-          step={0.1} 
-          value={z0} 
-          onChange={e => setZ0(Number.parseFloat(e.target.value))} 
-          className="w-full"
-        />
-      </Control>
-      
-      <Control label={`k0x = ${k0x.toFixed(1)}`}>
-        <input 
-          type="range" 
-          min={-kMax} 
-          max={kMax} 
-          step={0.5} 
-          value={k0x} 
-          onChange={e => {
-            const v = Number.parseFloat(e.target.value);
-            const cl = Math.max(-kMax, Math.min(kMax, v));
-            setK0x(cl);
-          }} 
-          className="w-full"
-        />
-      </Control>
-      
-      <Control label={`k0y = ${k0y.toFixed(1)}`}>
-        <input 
-          type="range" 
-          min={-kMax} 
-          max={kMax} 
-          step={0.5} 
-          value={k0y} 
-          onChange={e => {
-            const v = Number.parseFloat(e.target.value);
-            const cl = Math.max(-kMax, Math.min(kMax, v));
-            setK0y(cl);
-          }} 
-          className="w-full"
-        />
-      </Control>
-      
-      <Control label={`k0z = ${k0z.toFixed(1)}`}>
-        <input 
-          type="range" 
-          min={-kMax} 
-          max={kMax} 
-          step={0.5} 
-          value={k0z} 
-          onChange={e => {
-            const v = Number.parseFloat(e.target.value);
-            const cl = Math.max(-kMax, Math.min(kMax, v));
-            setK0z(cl);
-          }} 
-          className="w-full"
-        />
-      </Control>
-      
-      <Control label={`amplitude = ${amp.toFixed(2)}`}>
-        <input 
-          type="range" 
-          min={0.5} 
-          max={2} 
-          step={0.1} 
-          value={amp} 
-          onChange={e => setAmp(Number.parseFloat(e.target.value))} 
-          className="w-full"
-        />
-      </Control>
-
-      <div className="divider my-3" />
-
-      {/* absorbing boundaries */}
-      <h3 className="section-title text-sm mb-1">absorbing boundaries (cap)</h3>
-      
-      <Control label={`width = ${(absorbFrac*100).toFixed(0)}% (0 = off)`}>
-        <input 
-          type="range" 
-          min={0} 
-          max={0.3} 
-          step={0.01} 
-          value={absorbFrac} 
-          onChange={e => setAbsorbFrac(Number.parseFloat(e.target.value))} 
-          className="w-full"
-        />
-      </Control>
-      
-      <Control label={`strength = ${absorbStrength.toFixed(2)} (0 = off)`}>
-        <input 
-          type="range" 
-          min={0} 
-          max={8} 
-          step={0.1} 
-          value={absorbStrength} 
-          onChange={e => setAbsorbStrength(Number.parseFloat(e.target.value))} 
-          className="w-full"
-        />
-      </Control>
-
-      <div className="divider my-3" />
-
-      {/* visualisation */}
-      <h3 className="section-title text-sm mb-1">visualisation</h3>
-      
-      <Control label={`density scale = ${densityScale.toFixed(2)}`}>
-        <input 
-          type="range" 
-          min={0.4} 
-          max={2} 
-          step={0.05} 
-          value={densityScale} 
-          onChange={e => setDensityScale(Number.parseFloat(e.target.value))} 
-          className="w-full"
-        />
-      </Control>
-      
-      <Control label={`phase hue = ${showPhase ? "on" : "off"}`}>
-        <input 
-          type="checkbox" 
-          checked={showPhase} 
-          onChange={e => setShowPhase(e.target.checked)} 
-        />
-      </Control>
-
-      <Control label={`profiler hud = ${profilerEnabled ? "on" : "off"}`}>
-        <input 
-          type="checkbox" 
-          checked={profilerEnabled} 
-          onChange={e => setProfilerEnabled(e.target.checked)} 
-        />
-      </Control>
-
-      <div className="divider my-3" />
-
-      {/* action buttons */}
-      <div className="space-y-2">
-        <div className="flex gap-2 flex-wrap">
-          <button 
-            className="btn btn--secondary" 
-            onClick={onToggleRunning}
-          >
-            {running ? "pause" : "run"}
-          </button>
-          
-          <button 
-            className="btn btn--secondary" 
-            onClick={onResetPsi}
-          >
-            reset ψ
-          </button>
-          
-          <button 
-            className="btn btn--primary" 
-            onClick={onAddPacket}
-          >
-            add packet
-          </button>
-        </div>
-        
-        <div className="flex gap-2 flex-wrap">
-          <button 
-            className="btn btn--ghost" 
-            onClick={onPresetFree}
-          >
-            free
-          </button>
-          
-          <button 
-            className="btn btn--ghost" 
-            onClick={onPresetPlaneBarrier}
-          >
-            plane barrier
-          </button>
-          
-          <button 
-            className="btn btn--ghost" 
-            onClick={onPresetBoxWell}
-          >
-            box well
-          </button>
-          
-          <button 
-            className="btn btn--ghost" 
-            onClick={onPresetSphere}
-          >
-            spherical well
-          </button>
-          
-          <button 
-            className="btn btn--ghost" 
-            onClick={onPresetHarmonic}
-          >
-            harmonic
-          </button>
-        </div>
-      </div>
+function Range({ label, value, min, max, step, onChange, digits = 2, unit = '', name = label, scale = 1 }) {
+  const fill = 100 * (value - min) / (max - min);
+  return (
+    <div className="range-field">
+      <span>{label}</span>
+      <span className={unit ? "value percent" : "value"}>
+        <ValueInput name={name + ' value'} value={value} digits={digits} min={min} max={max}
+          step={step} scale={scale} onChange={onChange} />{unit}
+      </span>
+      <input type="range" aria-label={name} min={min} max={max} step={step}
+        style={{ '--fill': `${fill}%` }} value={value}
+        onChange={e => onChange(e.target.valueAsNumber)} />
     </div>
+  );
+}
+
+function Vector({ title, name, limit, values, setters }) {
+  return (
+    <fieldset className="vector">
+      <legend>{title}</legend>
+      <div>{['x', 'y', 'z'].map((axis, i) =>
+        <label key={axis} className="coordinate">
+          <span>{axis}</span>
+          <ValueInput name={name + axis} value={values[i]} min={-limit} max={limit}
+            step="any" digits={2} onChange={setters[i]} />
+        </label>
+      )}</div>
+    </fieldset>
+  );
+}
+
+function Toggle({ label, checked, onChange }) {
+  return (
+    <label className="toggle">{label}
+      <input type="checkbox" aria-label={label} checked={checked} onChange={e => onChange(e.target.checked)} />
+    </label>
+  );
+}
+
+export function defaultModel(id) {
+  if (id === 'custom') return {
+    id, params: {}, centre: [0, 0, 0], source: '0.5*r^2 + 0.4*x*cos(2*t)', dynamic: true,
+  };
+  const params = Object.fromEntries(potentialModels.find(p => p.id === id).params.map(p => [p.key, p.value]));
+  return { id, params, centre: [0, 0, 0] };
+}
+
+const starterModels = Object.fromEntries(potentials.map(p => [p.id, defaultModel(p.id)]));
+
+function Choice({ label, name = label, value, onChange, options, disabled = false }) {
+  return (
+    <label className="grid-field">{label}
+      <select aria-label={name} value={value} disabled={disabled} onChange={e => onChange(e.target.value)}>
+        {options.map(o => <option key={o.id} value={o.id}>{o.name}</option>)}
+      </select>
+      <CaretDownIcon size={13} />
+    </label>
+  );
+}
+
+function ExpressionEditor({ model, apply }) {
+  const [source, setSource] = useState(model.source);
+  const [problem, setProblem] = useState('');
+  function submit(event) {
+    event.preventDefault();
+    setProblem(apply(source));
+  }
+  return (
+    <form className="expression" onSubmit={submit}>
+      <label>V(x, y, z, t)
+        <textarea aria-label="potential formula" rows={2} value={source} maxLength={256}
+          spellCheck="false" autoCapitalize="off" onChange={e => { setSource(e.target.value); setProblem(''); }} />
+      </label>
+      {problem && <p className="physics-note caution" role="alert">{problem}</p>}
+      <div><span>{model.dynamic ? 'time dependent' : 'static'}</span>
+        <button type="submit" disabled={source === model.source}>apply formula</button>
+      </div>
+      <p className="physics-note">use x, y, z, r, t and pi. write products with * and powers with ^. try 4*step(0.5-abs(x)).</p>
+    </form>
+  );
+}
+
+function OscillatorControls({ model, prepare }) {
+  const [numbers, setNumbers] = useState([0, 0, 0]);
+  const omega = ['omegaX', 'omegaY', 'omegaZ'].map(key => model.params[key]);
+  const confined = omega.every(w => w > 0);
+  const energy = numbers.reduce((sum, n, i) => sum + omega[i] * (n + 0.5), 0);
+  return (
+    <details className="sub-controls">
+      <summary>oscillator eigenstate<CaretDownIcon size={13} /></summary>
+      <fieldset className="vector">
+        <legend>quantum numbers</legend>
+        <div>{['x', 'y', 'z'].map((axis, i) => (
+          <label key={axis} className="coordinate">
+            <span>n{axis}</span>
+            <select aria-label={'quantum number ' + axis} value={numbers[i]}
+              onChange={e => setNumbers(numbers.map((n, j) => i === j ? Number(e.target.value) : n))}>
+              {[0, 1, 2, 3, 4, 5, 6].map(n => <option key={n} value={n}>{n}</option>)}
+            </select>
+          </label>
+        ))}</div>
+      </fieldset>
+      {confined ? <>
+        <div className="readout"><span>unbounded trap</span><span>E = {energy.toFixed(4)}</span></div>
+        <p className="physics-note">replaces ψ and resets time. compare the grid energy in observables. switch off absorption for stationary states.</p>
+      </> : <p className="physics-note caution">set all three frequencies above zero to confine the wave.</p>}
+      <button className="prepare-state" disabled={!confined} onClick={() => prepare(numbers)}>prepare state</button>
+    </details>
+  );
+}
+
+function PotentialControls({ model, change, apply, profile, L, dx, prepare, slitData, runSlits }) {
+  const { id, params, centre } = model;
+  const definition = potentials.find(p => p.id === id);
+  const lengths = ['width', 'widthX', 'widthY', 'widthZ', 'gap', 'slitWidth', 'radius', 'sigma', 'softening'];
+  const coarse = lengths.some(key => params[key] < 2*dx) || params.period < 4*dx;
+  const normal = 'xyz'.indexOf(params.axis);
+  const transverse = 'xyz'[(normal + 1) % 3];
+  const along = 'xyz'[(normal + 2) % 3];
+  return <>
+    {id !== 'free' && <>
+      {id === 'doubleSlit' ? <>
+        <Choice label="openings" value={params.openings}
+          onChange={v => change({ ...model, params: { ...params, openings: v } })}
+          options={definition.params.find(p => p.key === 'openings').options.map(o => ({
+            id: o, name: o === 'both' || o === 'closed' ? o : o + ' ' + transverse,
+          }))} />
+        <div className="slit-preset">
+          <button className="prepare-state" onClick={runSlits}>run double slit experiment</button>
+          <p className="physics-note">resets the wall and launches a fresh beam along x on 64³. keeps the chosen openings and pauses at t = 1.75.</p>
+        </div>
+        <SlitReadout data={slitData} L={L} />
+      </> : id === 'custom' ? <ExpressionEditor model={model} apply={apply} /> : (
+        <div className="potential-explanation">
+          <div>{definition.formula}</div>
+          <p className="physics-note">{definition.description}</p>
+        </div>
+      )}
+      <PotentialProfile profile={profile} />
+      {id === 'doubleSlit' && profile?.warning && <p className="physics-note caution">{profile.warning}</p>}
+      {id !== 'doubleSlit' && coarse && <p className="physics-note caution">a feature is close to the grid spacing. increase grid size or widen it.</p>}
+      {id === 'doubleSlit' && <p className="physics-note">the wall faces {params.axis}. the slits run along {along} and are separated along {transverse}. a finite wall can transmit some probability.</p>}
+      {definition.params.filter(p => p.key !== 'openings').map(({ key, label, options, min, max, step }) => {
+        const update = v => change({ ...model, params: { ...params, [key]: v } });
+        return options
+          ? <Choice key={key} label={label} value={params[key]} onChange={update}
+            options={options.map(o => ({ id: o, name: o }))} />
+          : <Range key={key} label={label} value={params[key]} min={min} max={max} step={step} onChange={update} />;
+      })}
+      {id !== 'custom' && id !== 'constant' &&
+        <Vector title="potential centre" name="potential centre " limit={L / 2} values={centre}
+          setters={centre.map((_, i) => v => change({ ...model, centre: centre.map((x, j) => i === j ? v : x) }))} />}
+      {id !== 'custom' && <button className="model-reset" onClick={() => change(defaultModel(id))}>reset model</button>}
+      {id === 'harmonic' && <OscillatorControls model={model} prepare={prepare} />}
+    </>}
+  </>;
+}
+
+export default function Controls({
+  N, setN, L, setL, dtScale, setDtScale, dt, kMax, stepsPerFrame, setStepsPerFrame,
+  absorbFrac, setAbsorbFrac, absorbStrength, setAbsorbStrength,
+  sigma, setSigma, k0x, setK0x, k0y, setK0y, k0z, setK0z,
+  amp, setAmp, x0, setX0, y0, setY0, z0, setZ0,
+  mode = 'volume', current = true, setCurrent, contours = true, setContours,
+  densityScale, setDensityScale, showPhase, setShowPhase,
+  model = defaultModel('free'), selectModel, changeModel, applyFormula, profile, prepare, models = starterModels, slitData, runSlits,
+  mass = 1, setMass, order = 2, setOrder, absorbing = true, setAbsorbing,
+  phase = 0, setPhase, widths = null, setWidths, measurements, setInspecting,
+}) {
+  const { enabled, setEnabled } = useProfilerControls();
+  const dx = L / N;
+  const activeCap = absorbing && absorbFrac * N > 0.5 && absorbStrength > 0;
+  const packetWidths = widths ?? [sigma, sigma, sigma];
+  const risky = packetWidths.some((s, i) => Math.abs([k0x, k0y, k0z][i]) + 3 / (2*s) >= Math.PI / dx);
+  return (
+    <aside aria-label="parameters" className="inspector">
+      <Section icon={CubeIcon} title="potential" expanded>
+        <PotentialGallery options={potentials} models={models} model={model} select={selectModel}
+          N={N} L={L} mass={mass} time={profile?.time} />
+        <PotentialControls key={model.id} model={model} change={changeModel} slitData={slitData} runSlits={runSlits}
+          apply={applyFormula} profile={profile} dx={dx} L={L} prepare={prepare} />
+      </Section>
+      <Section icon={ChartLineIcon} title="observables" onToggle={event => setInspecting?.(event.currentTarget.open)}>
+        <Observables data={measurements} />
+      </Section>
+      <Section icon={WaveSineIcon} title="wave packet" expanded>
+        {widths ? widths.map((width, i) => (
+          <Range key={'xyz'[i]} label={'width σ' + 'xyz'[i]} min={0.15} max={2} step={0.05} value={width}
+            onChange={v => setWidths(widths.map((w, j) => j === i ? v : w))} />
+        )) : <Range label="width σ" min={0.15} max={2} step={0.05} value={sigma} onChange={setSigma} />}
+        <Range label="amplitude" min={0.1} max={3} step={0.1} value={amp} onChange={setAmp} />
+        <Vector title="centre" name="centre " limit={L / 2} values={[x0, y0, z0]} setters={[setX0, setY0, setZ0]} />
+        <Vector title="wave vector" name="k0" limit={kMax} values={[k0x, k0y, k0z]} setters={[setK0x, setK0y, setK0z]} />
+        {risky && <p className="physics-note caution">the packet’s momentum spread reaches the grid limit. widen σ, reduce k or refine the grid.</p>}
+        <details className="sub-controls">
+          <summary>phase &amp; widths<CaretDownIcon size={13} /></summary>
+          <Toggle label="independent widths" checked={!!widths} onChange={v => {
+            if (!v) setSigma(packetWidths[0]);
+            setWidths(v ? packetWidths : null);
+          }} />
+          <Range label="initial phase" min={-180} max={180} step={1} value={phase} onChange={setPhase} unit="°" digits={0} />
+          <p className="physics-note">σ is the spread of the packet’s probability density. amplitude and phase set its coefficient before the sum is normalised.</p>
+        </details>
+      </Section>
+      <Section icon={GridFourIcon} title="simulation" expanded>
+        <label className="grid-field">grid size
+          <select aria-label="grid n" value={N} onChange={e => setN(Number(e.target.value))}>
+            <option value={32}>32³</option>
+            <option value={64}>64³</option>
+          </select>
+          <CaretDownIcon size={13} />
+        </label>
+        <Range label="domain length" name="domain l" min={6} max={16} step={0.5} value={L} onChange={setL} digits={1} />
+        <p className="physics-note">changing the grid or domain reloads the last example at t = 0.</p>
+        <Range label="mass m" min={0.25} max={5} step={0.05} value={mass} onChange={setMass} />
+        <Choice label="integrator" value={order} onChange={v => setOrder(Number(v))}
+          options={[{ id: 2, name: 'strang · 2nd' }, { id: 4, name: 'yoshida · 4th' }]}
+          disabled={activeCap || model.dynamic} />
+        {(activeCap || model.dynamic) && <p className="physics-note">fourth order needs periodic boundaries and a static potential.</p>}
+        <Range label="dt scale" min={0.001} max={0.15} step={0.001} value={dtScale} onChange={setDtScale} digits={3} />
+        <Range label="steps per frame" min={1} max={4} step={1} value={stepsPerFrame} onChange={setStepsPerFrame} digits={0} />
+        <div className="readout">Δt = {dt.toFixed(6)}<span>Δx = {(L / N).toFixed(4)}</span></div>
+      </Section>
+      <Section icon={BoundingBoxIcon} title="absorbing boundary">
+        <Toggle label="absorb outgoing waves" checked={absorbing} onChange={setAbsorbing} />
+        {absorbing && <>
+          <Range label="cap width" min={0} max={0.3} step={0.01} value={absorbFrac} onChange={setAbsorbFrac} scale={100} digits={0} unit="%" />
+          <Range label="cap strength" min={0} max={8} step={0.1} value={absorbStrength} onChange={setAbsorbStrength} digits={1} />
+        </>}
+        {activeCap && N * absorbFrac < 4 && <p className="physics-note caution">fewer than four cells span the absorber. widen it or increase grid size.</p>}
+        {absorbing && absorbFrac > 0 && N * absorbFrac <= 0.5 && <p className="physics-note caution">no grid samples inside the absorber. increase the width.</p>}
+        <p className="physics-note">{activeCap ? 'a quartic layer at each face removes probability. some waves may still reflect or wrap around.' : 'periodic boundaries. waves leaving a face reappear at the opposite face.'}</p>
+      </Section>
+      <Section icon={EyeIcon} title="display">
+        {mode !== 'surface' && <Range label="density scale" min={0.4} max={2} step={0.05} value={densityScale} onChange={setDensityScale} />}
+        {(mode === 'volume' || mode === 'slice') && <Toggle label="density contours" checked={contours} onChange={setContours} />}
+        {mode === 'volume' && <Toggle label="probability current" checked={current} onChange={setCurrent} />}
+        <Toggle label="phase hue" checked={showPhase} onChange={setShowPhase} />
+        <Toggle label="profiler hud" checked={enabled} onChange={setEnabled} />
+      </Section>
+    </aside>
   );
 }

@@ -17,18 +17,18 @@ export function initialiseThreeJS(mountElement, L) {
 
   // create scene
   const scene = new THREE.Scene();
-  // monochrome ui theme: medium grey background
-  scene.background = new THREE.Color(0x2a2a2a);
+  scene.background = new THREE.Color(0x0a0b0d);
 
   // create camera
-  const camera = new THREE.PerspectiveCamera(45, 1, 0.01, 1000);
-  camera.position.set(0, 0, L * 1.8);
+  const camera = new THREE.PerspectiveCamera(18, 1, 0.01, 1000);
+  camera.position.set(-0.51, 0.46, 0.94).setLength(L * 5.32);
+  camera.lookAt(0, 0, 0);
 
   // create renderer
   const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: false });
   const dpr = Math.min(
     globalThis.window?.devicePixelRatio ?? 1,
-    2
+    1.5
   );
   renderer.setPixelRatio(dpr);
 
@@ -41,20 +41,38 @@ export function initialiseThreeJS(mountElement, L) {
   const gl = renderer.getContext();
   const range = gl?.getParameter ?
     gl.getParameter(gl.ALIASED_POINT_SIZE_RANGE) : [1, 64];
-  const maxPointSize = Array.isArray(range) && range.length > 1 ?
-    range[1] : 64;
+  const maxPointSize = range?.[1] ?? 64;
 
   // create orbit controls
   const controls = new OrbitControls(camera, renderer.domElement);
-  controls.enableDamping = true;
+  controls.enableDamping = false;
+  controls.minDistance = L * 0.6;
+  controls.maxDistance = L * 16;
 
   return {
     scene,
     camera,
     renderer,
     controls,
+    length: L,
     maxPointSize
   };
+}
+
+// The camera, canvas and WebGL context outlive the solver's grid. Keep the
+// same framing (including pan and zoom) in units of the box length.
+export function resizeDomain(view, L) {
+  const { scene, camera, controls, points, volume, boxHelper } = view;
+  scene.remove(points, volume.mesh, boxHelper);
+  disposeField(view);
+  const scale = L / view.length;
+  camera.position.multiplyScalar(scale);
+  controls.position0.multiplyScalar(scale);
+  controls.target.multiplyScalar(scale);
+  controls.minDistance = L * 0.6;
+  controls.maxDistance = L * 16;
+  view.length = L;
+  return view;
 }
 
 /**
@@ -100,6 +118,8 @@ export function createQuantumPointCloud(coord, N, maxPointSize, showPhase = true
   // create material
   const material = createQuantumShaderMaterial(maxPointSize, showPhase);
 
+  material.uniforms.uSpacing.value = coord[1] - coord[0];
+
   // create points object
   const points = new THREE.Points(geometry, material);
   points.frustumCulled = false;
@@ -123,8 +143,23 @@ export function createBoundingBox(L) {
     new THREE.Vector3(-L/2, -L/2, -L/2), 
     new THREE.Vector3(L/2, L/2, L/2)
   );
-  // neutral grey box lines for monochrome aesthetic
-  return new THREE.Box3Helper(box, new THREE.Color(0x5a5a5a));
+  const frame = new THREE.Box3Helper(box, new THREE.Color(0x747880));
+  frame.material.transparent = true;
+  frame.material.opacity = 0.32;
+  frame.material.depthWrite = false;
+
+  // Box3Helper scales its local [-1, 1] cube to the physical domain.
+  const grid = new THREE.GridHelper(2, 10, 0x393d44, 0x33363b);
+  grid.position.y = -1;
+  grid.material.transparent = true;
+  grid.material.opacity = 0.52;
+  grid.material.depthWrite = false;
+  const corners = new THREE.Points(frame.geometry, new THREE.PointsMaterial({
+    size: 3, sizeAttenuation: false, color: 0xb5b9c0,
+  }));
+  frame.add(grid, corners);
+  frame.setGridVisible = visible => { frame.visible = visible; };
+  return frame;
 }
 
 /**
@@ -133,25 +168,20 @@ export function createBoundingBox(L) {
  * @param {Float32Array} psiIm - imaginary part of wave function
  * @param {THREE.BufferAttribute} ampAttr - amplitude attribute
  * @param {THREE.BufferAttribute} phaseAttr - phase attribute
- * @param {Object} maxDRef - reference to maximum density tracker
+ * @param {number} initialPeak - peak density at preparation or injection
  * @param {number} densityScale - density scaling factor
  * @param {boolean} showPhase - whether to update phase data
  */
-export function updatePointCloud(psiRe, psiIm, ampAttr, phaseAttr, maxDRef, densityScale, showPhase) {
+export function updatePointCloud(psiRe, psiIm, ampAttr, phaseAttr, initialPeak, densityScale, showPhase) {
   const amps = ampAttr.array;
   const phasesArr = showPhase ? phaseAttr.array : null;
 
-  const prevMax = Math.max(1e-20, maxDRef.current);
-  const invNorm = densityScale / Math.sqrt(prevMax);
-  const eps = 1e-4 * prevMax;
+  const invNorm = densityScale / Math.sqrt(Math.max(1e-20, initialPeak));
+  const eps = 1e-4 * initialPeak;
 
-  let runningMax = maxDRef.current * 0.98;
-  
   for (let i = 0; i < psiRe.length; i++) {
     const pr = psiRe[i], pi = psiIm[i];
     const dens = pr*pr + pi*pi;
-    
-    if (dens > runningMax) runningMax = dens;
     
     const amp = dens > eps ? Math.sqrt(dens) * invNorm : 0;
     amps[i] = amp;
@@ -161,8 +191,6 @@ export function updatePointCloud(psiRe, psiIm, ampAttr, phaseAttr, maxDRef, dens
     }
   }
   
-  maxDRef.current = runningMax;
-
   ampAttr.needsUpdate = true;
   if (showPhase) phaseAttr.needsUpdate = true;
 }
@@ -181,7 +209,7 @@ export function handleResize(renderer, camera, mountElement, points) {
   const h = mountElement.clientHeight || 480;
   const ndpr = Math.min(
     globalThis.window?.devicePixelRatio ?? 1,
-    2
+    1.5
   );
   
   const currentDpr = renderer.getPixelRatio?.();
@@ -191,6 +219,7 @@ export function handleResize(renderer, camera, mountElement, points) {
   
   renderer.setSize(w, h);
   camera.aspect = w / h;
+  camera.fov = 2 * Math.atan(Math.tan(9 * Math.PI / 180) / Math.min(1, camera.aspect)) * 180 / Math.PI;
   camera.updateProjectionMatrix();
   
   // update shader uniforms for point sizing
@@ -200,7 +229,7 @@ export function handleResize(renderer, camera, mountElement, points) {
     const fovTan = Math.tan((camera.fov * Math.PI/180) * 0.5);
 
     if (material?.uniforms?.uSizeScale) {
-      material.uniforms.uSizeScale.value = (dpr / Math.max(1e-4, fovTan)) * 100;
+      material.uniforms.uSizeScale.value = (0.5 * h * dpr) / Math.max(1e-4, fovTan);
     }
   }
 }
@@ -213,7 +242,7 @@ export function handleResize(renderer, camera, mountElement, points) {
  * @param {OrbitControls} controls - orbit controls
  */
 export function renderScene(renderer, scene, camera, controls) {
-  controls?.update();
+  if (!controls?.autoRotate) controls?.update();
   if (renderer && scene && camera) {
     renderer.render(scene, camera);
   }
@@ -244,6 +273,10 @@ function disposePointsResources(points, geometry, material) {
 
 function disposeBoxHelper(boxHelper) {
   if (!boxHelper) return;
+  for (const child of boxHelper.children) {
+    if (child.geometry !== boxHelper.geometry) child.geometry.dispose();
+    child.material.dispose();
+  }
   boxHelper.geometry?.dispose?.();
   boxHelper.material?.dispose?.();
 }
@@ -252,11 +285,15 @@ function disposeBoxHelper(boxHelper) {
  * clean up three.js resources
  * @param {Object} threeRefs - object containing three.js references
  */
-export function disposeThreeJS(threeRefs) {
-  const { controls, points, boxHelper, renderer, geometry, material } = threeRefs;
-
-  safeDispose(controls);
+function disposeField(threeRefs) {
+  const { points, boxHelper, geometry, material } = threeRefs;
+  safeDispose(threeRefs.volume);
   disposePointsResources(points, geometry, material);
   disposeBoxHelper(boxHelper);
-  safeDispose(renderer);
+}
+
+export function disposeThreeJS(threeRefs) {
+  safeDispose(threeRefs.controls);
+  disposeField(threeRefs);
+  safeDispose(threeRefs.renderer);
 }

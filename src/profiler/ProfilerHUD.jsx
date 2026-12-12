@@ -28,7 +28,7 @@ export default function ProfilerHUD() {
   });
 
   return (
-    <div className="absolute left-2 top-2 z-10 pointer-events-none select-none">
+    <div className="mt-3 pointer-events-none select-none">
       <div className="px-2 py-1 rounded-md border text-xs font-medium" style={{ background: "rgba(0,0,0,0.4)", borderColor: "rgba(255,255,255,0.1)" }}>
         <div className="text-slate-100">fps {formatF(minFps)} / {formatF(avgFps)} / {formatF(maxFps)}</div>
         <svg width={width} height={height} className="mt-1 block" aria-hidden="true">

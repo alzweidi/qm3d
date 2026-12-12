@@ -19,7 +19,7 @@ export const cMul = (ar, ai, br, bi) => [ar * br - ai * bi, ar * bi + ai * br];
 export const cExp = (theta) => [Math.cos(theta), Math.sin(theta)];
 
 function ensurePowerOfTwo(n) {
-    if (n < 2 || (n & (n - 1)) !== 0) throw new Error('fft1d requires power-of-two length >= 2');
+    if (!Number.isInteger(n) || n < 2 || (n & (n - 1)) !== 0) throw new Error('FFT requires power-of-two length >= 2');
 }
 
 function ensureSameLength(re, im, caller) {
@@ -123,7 +123,7 @@ export function fft1d(re, im, inverse = false) {
  * @returns {Object} fft plan with precomputed values
  */
 export function makeFFTPlan(n) {
-    if ((n & (n - 1)) !== 0) throw new Error('fft plan requires power‑of‑two length');
+    ensurePowerOfTwo(n);
 
     // precompute bit-reversal pairs
     const pairs = [];
@@ -215,79 +215,130 @@ export function fft1d_p(re, im, inverse, plan) {
     }
 }
 
-function transformX(re, im, N, inverse, lineRe, lineIm) {
-    const idx = (x, y, z) => x + N * (y + N * z);
-    for (let z = 0; z < N; z++) {
-        for (let y = 0; y < N; y++) {
-            for (let x = 0; x < N; x++) {
-                const id = idx(x, y, z);
-                lineRe[x] = re[id];
-                lineIm[x] = im[id];
-            }
-            fft1d(lineRe, lineIm, inverse);
-            for (let x = 0; x < N; x++) {
-                const id = idx(x, y, z);
-                re[id] = lineRe[x];
-                im[id] = lineIm[x];
-            }
-        }
+// Share precomputed twiddles and a single XZ plane across transforms of
+// the same size. The dominant workspace remains the wave itself.
+const plans = new Map();
+
+function createLinePlan(n) {
+  const reverse = new Uint32Array(n), cos = new Float64Array(n), sin = new Float64Array(n);
+  for (let i = 1; i < n; i++) reverse[i] = (reverse[i >> 1] >> 1) | ((i & 1) * (n >> 1));
+  // An odd number of binary stages starts with radix 2, otherwise radix 4.
+  // Each remaining stage stores its three twiddles at h ... 4h-1.
+  const base = Math.log2(n) % 2 ? 2 : 4;
+  for (let h = base; h < n; h *= 4) {
+    for (let j = 0; j < h; j++) {
+      for (let k = 1; k <= 3; k++) {
+        const angle = Math.PI * j * k / (2 * h);
+        cos[k*h + j] = Math.cos(angle);
+        sin[k*h + j] = Math.sin(angle);
+      }
     }
+  }
+  return { n, base, reverse, cos, sin, planeRe: new Float64Array(n*n), planeIm: new Float64Array(n*n) };
 }
 
-function transformY(re, im, N, inverse, lineRe, lineIm) {
-    const idx = (x, y, z) => x + N * (y + N * z);
-    for (let z = 0; z < N; z++) {
-        for (let x = 0; x < N; x++) {
-            for (let y = 0; y < N; y++) {
-                const id = idx(x, y, z);
-                lineRe[y] = re[id];
-                lineIm[y] = im[id];
-            }
-            fft1d(lineRe, lineIm, inverse);
-            for (let y = 0; y < N; y++) {
-                const id = idx(x, y, z);
-                re[id] = lineRe[y];
-                im[id] = lineIm[y];
-            }
-        }
+function transformLine(real, imaginary, offset, stride, scale, re, im, plan) {
+  const { n, base, reverse, cos, sin } = plan;
+  // Gather the strided input in bit-reversed order and perform the
+  // first butterfly before storing anything in the caller's line buffers.
+  if (base === 2) {
+    const half = stride * (n / 2);
+    for (let j = 0; j < n; j += 2) {
+      const idx = offset + reverse[j]*stride;
+      const ar = real[idx], ai = imaginary[idx], br = real[idx+half], bi = imaginary[idx+half];
+      re[j] = ar + br;
+      im[j] = ai + bi;
+      re[j+1] = ar - br;
+      im[j+1] = ai - bi;
     }
-}
-
-function transformZ(re, im, N, inverse, lineRe, lineIm) {
-    const idx = (x, y, z) => x + N * (y + N * z);
-    for (let y = 0; y < N; y++) {
-        for (let x = 0; x < N; x++) {
-            for (let z = 0; z < N; z++) {
-                const id = idx(x, y, z);
-                lineRe[z] = re[id];
-                lineIm[z] = im[id];
-            }
-            fft1d(lineRe, lineIm, inverse);
-            for (let z = 0; z < N; z++) {
-                const id = idx(x, y, z);
-                re[id] = lineRe[z];
-                im[id] = lineIm[z];
-            }
-        }
+  } else {
+    const step = stride * (n / 4);
+    for (let j = 0; j < n; j += 4) {
+      const a = offset + reverse[j]*stride, b = a+step, c = b+step, d = c+step;
+      const sr = real[a]+real[c], si = imaginary[a]+imaginary[c];
+      const ur = real[a]-real[c], ui = imaginary[a]-imaginary[c];
+      const tr = real[b]+real[d], ti = imaginary[b]+imaginary[d];
+      const vr = real[b]-real[d], vi = imaginary[b]-imaginary[d];
+      re[j] = sr + tr;
+      im[j] = si + ti;
+      re[j+1] = ur + vi;
+      im[j+1] = ui - vr;
+      re[j+2] = sr - tr;
+      im[j+2] = si - ti;
+      re[j+3] = ur - vi;
+      im[j+3] = ui + vr;
     }
+  }
+  // Each butterfly combines four length-h transforms. Bit reversal
+  // puts the frequency branches in the order 0, 2, 1, 3.
+  for (let h = base; h < n; h *= 4) {
+    for (let p = 0; p < n; p += 4*h) {
+      for (let j = 0; j < h; j++) {
+        const a = p+j, b = a+h, c = b+h, d = c+h;
+        const c1 = cos[h+j], c2 = cos[2*h+j], c3 = cos[3*h+j];
+        const s1 = sin[h+j], s2 = sin[2*h+j], s3 = sin[3*h+j];
+        const br = re[b]*c2 + im[b]*s2, bi = im[b]*c2 - re[b]*s2;
+        const cr = re[c]*c1 + im[c]*s1, ci = im[c]*c1 - re[c]*s1;
+        const dr = re[d]*c3 + im[d]*s3, di = im[d]*c3 - re[d]*s3;
+        const sr = re[a]+br, si = im[a]+bi, tr = cr+dr, ti = ci+di;
+        const ur = re[a]-br, ui = im[a]-bi, vr = cr-dr, vi = ci-di;
+        re[a] = sr + tr;
+        im[a] = si + ti;
+        re[b] = ur + vi;
+        im[b] = ui - vr;
+        re[c] = sr - tr;
+        im[c] = si - ti;
+        re[d] = ur - vi;
+        im[d] = ui + vr;
+      }
+    }
+  }
+  for (let j = 0; j < n; j++) {
+    const idx = offset + j*stride;
+    real[idx] = re[j]*scale;
+    imaginary[idx] = im[j]*scale;
+  }
 }
 
 /**
- * 3d fast fourier transform
- * applies 1d fft along each dimension sequentially
- * @param {Float32Array} re - real part array (N³ elements)
- * @param {Float32Array} im - imaginary part array (N³ elements)
- * @param {number} N - grid size (N×N×N)
- * @param {boolean} inverse - whether to perform inverse fft
- * @param {Float32Array} lineRe - scratch array for 1d transforms
- * @param {Float32Array} lineIm - scratch array for 1d transforms
- * @param {Object} [plan] - optional fft plan for optimization (unused)
+ * In-place cubic FFT with x fastest. Each line uses precisely N values
+ * from its scratch buffers, even if the caller supplied extra capacity.
+ * Pass Float64Array scratch for double-precision wave functions.
  */
 export function fft3d(re, im, N, inverse, lineRe, lineIm) {
-    ensureFft3dLengths(re, im, N, lineRe, lineIm);
-    transformX(re, im, N, inverse, lineRe, lineIm);
-    transformY(re, im, N, inverse, lineRe, lineIm);
-    transformZ(re, im, N, inverse, lineRe, lineIm);
+  ensurePowerOfTwo(N);
+  ensureFft3dLengths(re, im, N, lineRe, lineIm);
+  if (!plans.has(N)) plans.set(N, createLinePlan(N));
+  const plan = plans.get(N);
+  // Swapping real and imaginary is S(v) = i·conj(v). The same forward
+  // kernel therefore gives the inverse by applying S·FFT·S / N per axis.
+  const scale = inverse ? 1 / N : 1;
+  const a = inverse ? im : re, b = inverse ? re : im;
+  for (let i = 0; i < N*N; i++) transformLine(a, b, i*N, 1, scale, lineRe, lineIm, plan);
+  for (let z = 0; z < N; z++) {
+    for (let x = 0; x < N; x++) transformLine(a, b, z*N*N + x, N, scale, lineRe, lineIm, plan);
+  }
+
+  // Direct z lines jump N² cells on every load, repeatedly evicting
+  // the same cache lines. Transpose an XZ plane so z is contiguous.
+  const { planeRe, planeIm } = plan;
+  for (let y = 0; y < N; y++) {
+    for (let z = 0; z < N; z++) {
+      const base = z*N*N + y*N;
+      for (let x = 0; x < N; x++) {
+        planeRe[x*N + z] = a[base+x];
+        planeIm[x*N + z] = b[base+x];
+      }
+    }
+    for (let x = 0; x < N; x++) transformLine(planeRe, planeIm, x*N, 1, scale, lineRe, lineIm, plan);
+    for (let z = 0; z < N; z++) {
+      const base = z*N*N + y*N;
+      for (let x = 0; x < N; x++) {
+        a[base+x] = planeRe[x*N + z];
+        b[base+x] = planeIm[x*N + z];
+      }
+    }
+  }
 }
 
 /**

@@ -12,7 +12,8 @@ export const vertexShader = `
   attribute float aPhase;
   varying float vAmp;
   varying float vPhase;
-  uniform float uSizeScale; // ≈ DPR / tan(fov/2) scaled
+  uniform float uSizeScale; // focal length in device pixels
+  uniform float uSpacing;
   uniform float uMaxPointSize;
   
   void main() {
@@ -20,15 +21,29 @@ export const vertexShader = `
     vPhase = aPhase;
     vec4 mvPosition = modelViewMatrix * vec4(position, 1.0);
     float dist = max(1.0, -mvPosition.z);
-    float sizePx = vAmp * uSizeScale / dist; // size ∝ amplitude
+    float sizePx = (0.2 + 0.74 * sqrt(vAmp)) * uSpacing * uSizeScale / dist;
     gl_PointSize = min(sizePx, uMaxPointSize);
     gl_Position = projectionMatrix * mvPosition;
   }
 `;
 
+// Keep the two ends of the phase key identical. Values are in display RGB.
+export const phaseStops = ['#6255df', '#e75a52', '#ff9a3a', '#ffe497', '#a6ffe9', '#0de0e5', '#0084e6', '#313eba', '#6255df'];
+
+export const phaseRamp = `
+  const vec3 spectrum[9] = vec3[9](
+    ${phaseStops.map(hex => 'vec3(' + hex.slice(1).match(/../g).map(s => (parseInt(s, 16) / 255).toFixed(5)).join(', ') + ')').join(', ')}
+  );
+  vec3 phaseColour(float hue) {
+    float scaled = fract(hue) * 8.0;
+    int i = int(scaled);
+    return mix(spectrum[i], spectrum[i + 1], fract(scaled));
+  }
+`;
+
 /**
  * fragment shader for quantum wave point cloud
- * renders circular sprites with HSL phase colouring
+ * renders circular sprites with cyclic phase colouring
  */
 export const fragmentShader = `
   #ifdef GL_FRAGMENT_PRECISION_HIGH
@@ -41,33 +56,18 @@ export const fragmentShader = `
   varying float vPhase;
   uniform float uShowPhase;
 
-  // helper for HSL→RGB (pulled out to avoid nested function errors in WebGL1)
-  float hsl_f(float n, float h, float a, float l) {
-    float k = mod(n + h*12.0, 12.0);
-    return l - a * max(-1.0, min(min(k - 3.0, 9.0 - k), 1.0));
-  }
-  
-  vec3 hsl2rgb(float h, float s, float l) {
-    float a = s * min(l, 1.0 - l);
-    return vec3(hsl_f(0.0, h, a, l), hsl_f(8.0, h, a, l), hsl_f(4.0, h, a, l));
-  }
+  ${phaseRamp}
 
   void main() {
-    if (vAmp <= 0.0) discard; // early discard to reduce overdraw
-    
-    vec2 d = gl_PointCoord - vec2(0.5);
-    float r = length(d);
-    if (r > 0.5) discard; // round sprite
-    
-    float a = smoothstep(0.5, 0.0, r);
-    
-    // map phase [-π,π] → hue [0,1] (or fixed hue when disabled)
-    float hue = (uShowPhase > 0.5) ? 
-      ((vPhase / 3.14159265358979323846) * 0.5 + 0.5) : 
-      0.6;
-    
-    vec3 color = hsl2rgb(hue, 1.0, 0.5);
-    gl_FragColor = vec4(color, a);
+    if (vAmp <= 0.0) discard;
+    float r = length(gl_PointCoord - vec2(0.5)) * 2.0;
+    if (r > 1.0) discard;
+    float core = 0.83 * exp(-24.0 * r*r);
+    float halo = 0.14 * (1.0 - smoothstep(0.0, 1.0, r));
+    float a = (core + halo) * (1.0 - exp(-2.2 * vAmp));
+    vec3 colour = uShowPhase > 0.5 ? phaseColour(vPhase / 6.2831853 + 0.5) : vec3(0.6, 0.85, 1.0);
+    gl_FragColor = sRGBTransferEOTF(vec4(colour, a));
+    #include <colorspace_fragment>
   }
 `;
 
@@ -99,6 +99,7 @@ export function createQuantumShaderMaterial(maxPointSize = 64, showPhase = true)
     vertexColors: false,
     uniforms: {
       uSizeScale: { value: 120 },
+      uSpacing: { value: 1 },
       uShowPhase: { value: showPhase ? 1 : 0 },
       uMaxPointSize: { value: maxPointSize }
     },

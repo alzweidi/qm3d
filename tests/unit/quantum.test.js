@@ -221,20 +221,20 @@ describe('quantum.js', () => {
     const N = 4;
     const L = 10;
     const size = N * N * N;
-    const psiRe = new Float32Array(size);
-    const psiIm = new Float32Array(size);
+    const psiRe = new Float64Array(size);
+    const psiIm = new Float64Array(size);
     fillRandomPair(psiRe, psiIm);
     const kArrays = createKSpaceArrays(N, L);
-    const expK = new Float32Array(2 * size);
+    const expK = new Float64Array(2 * size);
     buildKineticExponentials(expK, kArrays, N, 0.02);
 
-    const sRe = new Float32Array(N);
-    const sIm = new Float32Array(N);
+    const sRe = new Float64Array(N);
+    const sIm = new Float64Array(N);
 
     const norm0 = calculateNorm(psiRe, psiIm, 1);
     kineticFullStep(psiRe, psiIm, expK, N, sRe, sIm);
     const norm1 = calculateNorm(psiRe, psiIm, 1);
-    expect(Math.abs(norm1 - norm0)).toBeLessThan(1e-6);
+    expect(Math.abs(norm1 - norm0)).toBeLessThan(1e-12);
   });
 
   it('timeStep preserves norm for V=0 and decreases with CAP', () => {
@@ -243,26 +243,26 @@ describe('quantum.js', () => {
     const size = N * N * N;
 
     // initial random psi
-    const psiReA = new Float32Array(size);
-    const psiImA = new Float32Array(size);
+    const psiReA = new Float64Array(size);
+    const psiImA = new Float64Array(size);
     fillRandomPair(psiReA, psiImA);
 
     const kArrays = createKSpaceArrays(N, L);
-    const expK = new Float32Array(2 * size);
-    const expVh = new Float32Array(2 * size);
+    const expK = new Float64Array(2 * size);
+    const expVh = new Float64Array(2 * size);
 
     // case 1: V=0, no CAP
-    const V = new Float32Array(size); // zeros
+    const V = new Float64Array(size); // zeros
     buildKineticExponentials(expK, kArrays, N, 0.02);
     buildPotentialExponentials(expVh, V, null, 0.02, 0);
 
-    const sRe = new Float32Array(N);
-    const sIm = new Float32Array(N);
+    const sRe = new Float64Array(N);
+    const sIm = new Float64Array(N);
 
     const norm0 = calculateNorm(psiReA, psiImA, 1);
     timeStep(psiReA, psiImA, expVh, expK, N, sRe, sIm);
     const norm1 = calculateNorm(psiReA, psiImA, 1);
-    expect(Math.abs(norm1 - norm0)).toBeLessThan(1e-6);
+    expect(Math.abs(norm1 - norm0)).toBeLessThan(1e-12);
 
     // case 2: with CAP
     const psiReB = psiReA.slice();
@@ -637,19 +637,17 @@ describe('quantum.js', () => {
     }
   });
 
-  it('createAbsorbingBoundary enforces minimum width >= 4 for small absorbFrac', () => {
+  it('samples the requested fractional absorber at cell centres without silently widening it', () => {
     const N = 32;
     const cap = createAbsorbingBoundary(N, 0.05);
-    const y = Math.floor(N / 2);
-    const z = Math.floor(N / 2);
-    let width = 0;
-    for (let x = 0; x < N; x++) {
-      if (cap[lin(x, y, z, N)] > 0) width++; else break;
-    }
-    expect(width).toBeGreaterThanOrEqual(4);
+    const corner = (1 - 0.5 / 1.6) ** 4;
+    expect(cap[lin(0, 16, 16, N)]).toBeCloseTo(corner, 14);
+    expect(cap[lin(1, 16, 16, N)]).toBeCloseTo((1 - 1.5 / 1.6) ** 4, 14);
+    expect(cap[lin(2, 16, 16, N)]).toBe(0);
+    expect(cap[0]).toBeCloseTo(3 * corner, 14);
   });
 
-  it('CAP min-width reduces slab probability versus thin 1-cell CAP', () => {
+  it('a wider quartic sponge removes more probability from an outgoing packet', () => {
     const st = createSimState(16, 8);
     const { N, L, dx, cellVol, size, psiRe: baseRe, psiIm: baseIm, V, expK, gX, gY, gZ, pX, pY, pZ } = st;
     const coord = createCoordinateArray(N, L);
@@ -674,48 +672,12 @@ describe('quantum.js', () => {
       for (let i = 0; i < 900; i++) {
         timeStep(psiRe, psiIm, expVh, expK, N, sRe, sIm);
       }
-      const y0 = Math.floor(N / 2);
-      const z0 = Math.floor(N / 2);
-      let capStartX = Math.floor(N / 2);
-      for (let x = Math.floor(N / 2); x < N; x++) {
-        if (cap[lin(x, y0, z0, N)] > 0) { capStartX = x; break; }
-      }
-      const slabX = capStartX - 1;
-      let pref = 0;
-      for (let z = 0; z < N; z++) {
-        for (let y = 0; y < N; y++) {
-          const id = lin(slabX, y, z, N);
-          const pr = psiRe[id], pi = psiIm[id];
-          pref += (pr * pr + pi * pi) * cellVol;
-        }
-      }
-      return pref;
+      return calculateNorm(psiRe, psiIm, cellVol);
     }
 
-    const capMin = createAbsorbingBoundary(N, 0.05);
-    const capThin = (() => {
-      const cap = new Float32Array(size);
-      const nAbs = 1;
-      for (let z = 0; z < N; z++) {
-        const zOff = N * N * z;
-        const dz = Math.max(0, (nAbs - z) / nAbs, (z - (N - 1 - nAbs)) / nAbs);
-        for (let y = 0; y < N; y++) {
-          const yOff = zOff + N * y;
-          const dy = Math.max(0, (nAbs - y) / nAbs, (y - (N - 1 - nAbs)) / nAbs);
-          const dy2 = dy * dy;
-          for (let x = 0; x < N; x++) {
-            const dxv = Math.max(0, (nAbs - x) / nAbs, (x - (N - 1 - nAbs)) / nAbs);
-            const s2 = dxv * dxv + dy2 + dz * dz;
-            cap[yOff + x] = s2;
-          }
-        }
-      }
-      return cap;
-    })();
-
-    const prefMin = simulateWithCap(capMin);
-    const prefThin = simulateWithCap(capThin);
-    expect(prefMin).toBeLessThan(prefThin);
+    const wide = simulateWithCap(createAbsorbingBoundary(N, 0.25));
+    const thin = simulateWithCap(createAbsorbingBoundary(N, 1 / N));
+    expect(wide).toBeLessThan(thin);
   }, 20000);
 
   it('createAbsorbingBoundary returns zeros when CAP not possible at small N', () => {

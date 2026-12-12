@@ -1,139 +1,65 @@
-# 3D Quantum Wave Engine — Usage Guide
+# qm3d · experiments
 
-This guide provides step-by-step instructions for installing dependencies,
-running the development server, and using the app locally.
+see the [potential catalogue](./README.md#choose-a-potential) and the [physics reference](./usage/concepts.md) for the equations, numerical conventions and limits.
 
-See Concepts & Reference: [usage/concepts.md](./usage/concepts.md)
+## run locally
 
-## prerequisites
+use node.js 24.15 or newer in the 24.x series, npm and a browser with webgl 2 enabled. the [package manifest](./package.json) lists the other supported node versions.
 
-- **node.js**: version 20.19 or higher (recommended for vite and react). download from [nodejs.org](https://nodejs.org/).
-- **npm**: comes bundled with node.js. version 7 or higher is recommended.
-- **modern web browser**: chrome, firefox, safari, or edge with webgl support enabled (required for three.js rendering).
-
-to verify your node.js and npm versions, run:
-
-```bash
-node --version
-npm --version
+```sh
+git clone https://github.com/alzweidi/qm3d.git
+cd qm3d
+npm ci
+npm run dev
 ```
 
-## installation
+if the project is already installed, run `npm run dev` in its directory. open the local address printed by vite. use `npm run dev -- --port 3000` if port 5173 is busy. press ctrl+c in the terminal to stop the server.
 
-1. **clone or download the project**:
-   - if using git: `git clone https://github.com/alzweidi/qm3d.git`
-   - or download the project zip and extract it to your desired location.
+## getting around
 
-2. **navigate to the project directory**:
+- click the wave name to load or restart an example. the selected potential stays in place.
+- drag to orbit, scroll to zoom and right-drag to pan. on a touchscreen, use one finger to orbit and two to zoom or pan.
+- press play or space to advance. pause and use step forward for one Δt at a time. the circular arrow in the playback bar clears ψ and resets the clock.
+- open **observables** for energy, position, momentum and uncertainties. pause to inspect the current step. a zero wave has no expectation values.
+- select **slice**, choose an axis and face the plane. click the plane to pin a density and phase reading.
 
-   ```bash
-   cd /path/to/qm3d
-   ```
+## check a stationary state
 
-3. **install dependencies**:
-   run the following command to install all required packages:
+1. under **absorbing boundary**, switch off **absorb outgoing waves**. set **mass m** to 1.
+2. choose **harmonic** and **reset model**. open **oscillator eigenstate**, choose (0, 0, 0) and press **prepare state**.
+3. open **observables**. the continuum target is 1.5 for total energy, 0.75 each for kinetic and potential, and 0.5 for each uncertainty product.
+4. try (2, 1, 0). the target energy rises to 4.5. the real initial wave has no probability current. in the ideal trap its density stays fixed while the phase turns.
+5. compare **strang** and **yoshida** at the same simulated time. prepare the state again before each run. small boxes and coarse grids can shift the measured energy even before the first step.
 
-   ```bash
-   npm install
-   ```
+## compare two slits, one slit and a closed wall
 
-   this will install react, reactdom, three.js, vite, tailwind css, and other development dependencies as specified in `package.json`.
+1. select **double slit**. selecting a potential keeps the wave you already have. if you started with the trefoil, almost half its probability is already past the wall.
+2. choose **both** under **openings** and press **run double slit experiment**. this resets the geometry, simulation and view for a repeatable run. it keeps the opening choice.
+3. follow the packet moving from left to right. the silver bars show the actual sampled wall. the reflected wave stays on the left during the initial scattering. on the right, the outgoing waves overlap and form [interference fringes](https://www.feynmanlectures.caltech.edu/III_03.html).
+4. at t = 1.75 the simulation pauses. the dashed line at x = 3.625 marks the screen. its plot shows the instantaneous density at each y summed along z with the cell spacing as weight. it neither absorbs the wave nor counts particle arrivals.
+5. choose **negative y**, **positive y** or **closed** and press the experiment button again. each run starts with the same packet. pressing the ordinary play button continues the current wave.
 
-## running the development server
+the 64³ reference run uses L = 16, m = 1, Δt = 1/128 and 224 steps. the initial packet has centre (−3.5, 0, 0), standard deviations (0.85, 2, 1.2) and wave vector (4, 0, 0). the wall has height 30 and thickness 1. each slit is 1 wide, separated from the other by a solid strip of width 2. the absorber covers 24% per face with strength 8.
 
-1. **start the development server**:
+in the [full-grid comparison](./tests/unit/slits.test.js), about 37.15% of the initial probability lies beyond the wall at the pause with both slits open. the closed-wall result is about 0.016%. these numbers describe the entire region x ≥ 0.5 at this time. a [finite barrier](https://qonticlab.rice.edu/notebooks/tunneling/) can transmit some probability. finite-grid error and periodic re-entry can also contribute. the closed run alone cannot isolate tunnelling.
 
-   ```bash
-   npm run dev
-   ```
+## scatter a packet
 
-2. **access the application**:
-   - open your web browser and navigate to `http://localhost:5173` (the default vite development server url).
-   - the 3d quantum wave engine should load automatically.
+1. choose a 64³ grid and domain length 12. changing either reloads the last example, so do this before preparing the wave.
+2. clear ψ. choose **plane barrier** with axis x, height 4 and thickness 1. leave the barrier centred at the origin. use mass 1.
+3. set packet centre to (−3, 0, 0), wave vector to (2, 0, 0), width σ to 0.7 and amplitude to 1. add the packet.
+4. choose a z slice and play. inspect the density on both sides of the barrier. compare a thinner barrier and the **potential step** by restarting the packet for each run.
+5. for a custom double slit, change the model, clear the wave and add your own packet. edit the wall and use ordinary play to keep your settings. the y profile across an x-facing wall shows which cells are open. increase the slit width if an opening spans too few cells.
 
-3. **stop the server**:
-   - press `Ctrl + C` (or `Cmd + C` on macos) in the terminal to stop the development server.
+the packet contains a range of energies. density beyond a wall by itself cannot tell you what fraction tunnelled. inspect the wave before it reaches a periodic edge, and check that changing the box or absorber does not dominate the result.
 
-## Using the app
+## drive a trap
 
-the application consists of a 3d visualisation canvas and a control panel. here's how to use it:
-
-### basic operation
-
-1. **add a wave packet**:
-   - use the "packet" section in the controls to configure:
-     - **σ (width)**: controls the spread of the gaussian packet (0.3 to 1.5).
-     - **centre (x, y, z)**: position of the packet centre (-l/2 to l/2).
-     - **k0 (x, y, z)**: wave vector components (range is +/- kMax shown in the UI).
-     - **amplitude**: overall strength of the packet (0.5 to 2.0).
-   - click "add packet" to inject the wave packet into the simulation.
-
-2. **choose a potential**:
-   - click one of the preset buttons:
-     - **free**: no potential (flat landscape).
-     - **plane barrier**: a potential wall at x > 0.
-     - **box well**: a cubic potential well in the centre.
-     - **spherical well**: a spherical potential well.
-     - **harmonic**: harmonic oscillator potential (v ∝ r²).
-
-3. **control the simulation**:
-   - **run/pause**: toggle simulation playback.
-   - **reset ψ**: clear the wave function to zero.
-   - **grid n**: simulation resolution (32 or 64). keep at 32 for smooth performance.
-   - **domain l**: physical size of the simulation box (6 to 16).
-   - **dt scale**: time step size (affects accuracy vs. speed).
-   - **steps/frame**: number of simulation steps per animation frame (1-4).
-
-4. **visualisation controls**:
-   - **density scale**: adjusts point sizes (0.4 to 2.0).
-   - **phase hue**: toggle colour coding by wave phase (on/off).
-   - **orbit controls**: click and drag to rotate the view, scroll to zoom.
-
-### absorbing boundaries (cap)
-
-- **width**: fraction of the domain edge used for absorption (0% to 30%). set to 0 for undamped periodic boundaries.
-- **strength**: how strongly waves are damped at boundaries (0 to 8). set to 0 to disable damping even if the width slider is non-zero.
-
-the cap only engages when both width and strength are positive. use it to suppress unwanted reflections from the periodic boundaries imposed by the fft.
-
-### tips for effective use
-
-- start with n=32 for responsive interaction.
-- use smaller dt values for more accurate simulations.
-- the harmonic and spherical well potentials are good for testing bound states.
-- points represent |ψ| (the square root of probability density |ψ|²) by size and arg(ψ) (phase) by colour when phase hue is enabled.
+choose **custom formula** and apply `0.5*((x-sin(t))^2+y^2+z^2)`. at unit mass this moves a unit-frequency trap back and forth along x. select the x profile, play, and compare the minimum of the potential with the mean position. the drive can do work on the particle, so the total energy can change.
 
 ## troubleshooting
 
-### common issues
-
-1. **development server won't start**:
-   - **cause**: port 5173 may be in use or node.js version too old.
-   - **solution**: try a different port with `npm run dev -- --port 3000`, or update node.js.
-
-2. **dependencies installation fails**:
-   - **cause**: network issues or permission problems.
-   - **solution**: clear npm cache (`npm cache clean --force`) and retry. use `sudo` if on linux/macos and permission denied.
-
-3. **application doesn't load or shows errors**:
-   - **cause**: missing dependencies or browser compatibility.
-   - **solution**: ensure all dependencies are installed. check browser console for errors. verify webgl is enabled.
-
-4. **poor performance or lag**:
-   - **cause**: high grid resolution or too many steps per frame.
-   - **solution**: reduce n to 32, lower steps/frame, or increase dt scale.
-
-5. **visualisation issues**:
-   - **cause**: webgl not supported or disabled.
-   - **solution**: update browser or enable webgl in browser settings.
-
-6. **linting errors**:
-   - run `npm run lint` to check for code style issues.
-
-### additional resources
-
-- **three.js documentation**: [threejs.org/docs](https://threejs.org/docs/)
-- **react documentation**: [react.dev](https://react.dev/)
-- **vite documentation**: [vitejs.dev](https://vitejs.dev/)
-
-if you encounter issues not covered here, check the browser console for error messages and ensure your environment meets the prerequisites.
+- if the canvas is blank, check webgl 2 support and the browser console. verify the node version and run `npm ci` for a fresh dependency install.
+- for smoother playback, try 32³, one step per frame and a closed observables panel. changing dt changes the physical time per step.
+- if the wave disappears, check p. absorption removes probability. clear ψ and add a packet, or load a starting wave.
+- for numerical checks, run `npm run test:unit`. use `npm run lint`, `npm run build` and `npm run test:e2e` to check the app and its browser interactions.

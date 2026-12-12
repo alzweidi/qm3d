@@ -2,7 +2,28 @@ import { describe, it, expect, vi } from 'vitest';
 import { rmsRelativeErrorComplex as rmsRelativeError, fillRandomPair, expectFft1dPlanEquivalence, compute3dRoundTripError } from '../utils/testUtils.js';
 import { fft1d, fft3d, cMul, cExp, makeFFTPlan, fft1d_p, runFFTSelfTests } from '../../src/physics/fft.js';
 
-// rmsRelativeError and fillRandomPair moved to tests/utils/testUtils.js
+// Independent separable reference using the original radix-2 transform.
+// Test each direction directly so two opposite ordering errors cannot cancel.
+function referenceFFT3d(re, im, n, inverse) {
+  const a = new Float64Array(n), b = new Float64Array(n);
+  for (const stride of [1, n, n*n]) {
+    for (let block = 0; block < re.length; block += n*stride) {
+      for (let row = 0; row < stride; row++) {
+        for (let j = 0; j < n; j++) {
+          const i = block + row + j*stride;
+          a[j] = re[i];
+          b[j] = im[i];
+        }
+        fft1d(a, b, inverse);
+        for (let j = 0; j < n; j++) {
+          const i = block + row + j*stride;
+          re[i] = a[j];
+          im[i] = b[j];
+        }
+      }
+    }
+  }
+}
 
 describe('fft.js', () => {
   it('fft1d throws on non power-of-two length', () => {
@@ -42,6 +63,32 @@ describe('fft.js', () => {
     const im = new Float32Array(size);
     const sReShort = new Float32Array(N - 1);
     expect(() => fft3d(re, im, N, false, sReShort, sIm)).toThrow(/lineRe\/lineIm length/i);
+    expect(() => fft3d(re, im, N, false, sRe, sReShort)).toThrow(/lineRe\/lineIm length/i);
+  });
+
+  it('rejects invalid dimensions before touching the data, even with power-of-two scratch', () => {
+    const re = new Float64Array(6 ** 3).fill(1), im = new Float64Array(re.length);
+    const lineRe = new Float64Array(8), lineIm = new Float64Array(8);
+    for (const n of [1, 4.5, 6]) {
+      expect(() => fft3d(re, im, n, false, lineRe, lineIm)).toThrow(/power-of-two/);
+    }
+    expect(re.every(x => x === 1)).toBe(true);
+    expect(im.every(x => x === 0)).toBe(true);
+  });
+
+  it.each([2, 4, 8, 16, 32, 64])('matches the radix-2 reference on %i³ with oversized scratch', n => {
+    const re = new Float64Array(n ** 3), im = new Float64Array(re.length);
+    fillRandomPair(re, im);
+    const sRe = new Float64Array(n + 3).fill(99), sIm = new Float64Array(n + 7).fill(-99);
+    for (const inverse of [false, true]) {
+      const expectedRe = re.slice(), expectedIm = im.slice();
+      referenceFFT3d(expectedRe, expectedIm, n, inverse);
+      const gotRe = re.slice(), gotIm = im.slice();
+      fft3d(gotRe, gotIm, n, inverse, sRe, sIm);
+      expect(rmsRelativeError(gotRe, gotIm, expectedRe, expectedIm)).toBeLessThan(1e-14);
+      expect(sRe.subarray(n).every(x => x === 99)).toBe(true);
+      expect(sIm.subarray(n).every(x => x === -99)).toBe(true);
+    }
   });
 
   it('fft1d of a complex exponential peaks at the expected bin', () => {
