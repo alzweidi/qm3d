@@ -57,8 +57,8 @@ describe('periodic reconstruction', () => {
     const field = createReconstruction(n);
     const { real, imaginary } = field;
     const [re, im] = fillRandomPair(new Float32Array(n ** 3), new Float32Array(n ** 3));
-    // Parseval on the native spectrum. Splitting a coefficient c into
-    // c/2 at each sign gives 2|c/2|² per ambiguous axis, independently.
+    // apply Parseval to the original spectrum, counting each ambiguous axis separately
+    // splitting c across the two signs leaves 2|c/2|²
     const a = Float64Array.from(re), b = Float64Array.from(im);
     fft3d(a, b, n, false, new Float64Array(n), new Float64Array(n));
     let expectedPower = 0;

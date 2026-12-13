@@ -1,7 +1,6 @@
 import { timeStep } from '../physics/quantum.js';
 
-// One reusable workspace per thread. A propagation call is synchronous and
-// copies out before any other solver can reuse the scratch space.
+// each thread reuses one buffer. synchronous calls copy the result out before the next step.
 let engine;
 let scratch;
 export function installEngine(wasm) {
@@ -56,14 +55,13 @@ export function periodicStep(real, imaginary, kick, drift, n, re, im, reuse = fa
   const data = new Float64Array(engine.memory.buffer, ptr, count);
   data.set(real);
   data.set(imaginary, size);
-  // Only the solver may promise that both factors are immutable. Driven
-  // kicks are regenerated in place, so they must be copied at every step.
+  // driven kicks change in place. reuse only when the solver guarantees both factors are fixed.
   if (!reuse || scratch.kick !== kick) data.set(kick, 2*size);
   if (!reuse || scratch.drift !== drift) data.set(drift, 4*size);
   scratch.kick = reuse ? kick : null;
   scratch.drift = reuse ? drift : null;
   if (engine.periodic(n,ptr,count) !== 0) throw new Error('invalid rust propagation result');
-  // The real and imaginary arrays remain unmodified if the solver fails.
+  // copy back only on success
   real.set(new Float64Array(engine.memory.buffer,ptr,size));
   imaginary.set(new Float64Array(engine.memory.buffer,ptr+8*size,size));
 }

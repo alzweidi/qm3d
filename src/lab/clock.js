@@ -1,4 +1,4 @@
-// The live clock and every state handed back from a worker must be saveable.
+// the notebook must be able to save every time the solver can reach
 export const MAX_TIME = 1e8;
 
 export function checkedTime(t) {

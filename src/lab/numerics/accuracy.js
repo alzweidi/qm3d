@@ -18,10 +18,10 @@ function transform({ real, imaginary }, N, inverse) {
   fft3d(real, imaginary, N, inverse, new Float64Array(N), new Float64Array(N));
 }
 
-// Isometric prolongation and its adjoint restriction. FFT indices refer to
-// the first *sample*, not the lower face. Correct the half-cell phase for
-// every mode. Split each ambiguous coarse Nyquist bin into a normalised
-// sine pair so real waves stay real and integrated probability is preserved.
+// the FFT starts at the first sample, half a cell inside the box. correct
+// that phase on both grids. a normalised sine pair for the coarse Nyquist
+// bin keeps real waves real and preserves the norm on refinement.
+// restriction is the adjoint of this map.
 export function resizeWave(input, from, to) {
   const n = Math.min(from,to), m = Math.max(from,to);
   if (m !== n*2 || n < 4 || m > 128 || (n & (n-1))) throw new RangeError('choose adjacent grids up to 128³');
@@ -67,9 +67,8 @@ export function options(snapshot, size = snapshot.N) {
   return { mass, model, dynamic, width, strength: absorbStrength, order: width || dynamic || model.hardWall ? 2 : snapshot.order ?? 2 };
 }
 
-// The midpoint samples of steps h, h/2 and h/4 can all see the same
-// phase of an oscillating drive. A third subdivision gives an independent
-// estimate. Fourfold disagreement is a warning threshold, not an error bound.
+// h, h/2 and h/4 can all sample the same phase of a drive. check thirds
+// as well. the factor of four is a warning threshold, not an error bound.
 const inconsistent = (check, expected) => check > Math.max(1e-11, 4*expected);
 
 export function validate(snapshot, steps) {
@@ -85,10 +84,9 @@ export function validate(snapshot, steps) {
   return norm;
 }
 
-// Let h = Δt. For a midpoint split, a local step of length h has
-// leading error C h³. Splitting at this irrational fraction gives
-// a³ + (1−a)³ = 1/2, versus 1/4 for two equal steps. This path samples
-// a different phase even if a drive aliases on all four regular meshes.
+// a midpoint step has leading error C h³. this irrational split gives
+// a³ + (1−a)³ = 1/2, versus 1/4 for equal halves. its midpoints can
+// reveal a drive that aliases on all four regular meshes.
 const split = (1 - 1/Math.sqrt(3))/2;
 
 export function unevenSteps(coord,L,config,h) {
@@ -100,8 +98,7 @@ export function unevenSteps(coord,L,config,h) {
   };
 }
 
-// An evolved field has no independent higher-resolution copy. Even at
-// t = 0, verify a named recipe against the actual samples before using it.
+// only rebuild a finer initial wave if the recipe still matches the samples at t = 0
 export function preparation(snapshot,norm) {
   const { N, L, time, wave, model, mass } = snapshot;
   if (time !== 0) return null;
@@ -127,8 +124,7 @@ export function preparation(snapshot,norm) {
     injectGaussian(real,imaginary,coord,L,packet);
     return { real, imaginary };
   }
-  // The user may have edited the trap or packet since launch. If even
-  // the recipe is no longer valid, fall back to the measured field.
+  // the trap or packet may have changed since launch. fall back to the sampled field.
   try {
     const source = make(N);
     return difference(snapshot,source)/norm < 1e-13 ? { make, energy:source.energy } : null;
@@ -147,8 +143,8 @@ export function phaseResidual(start,end,angle) {
   return Math.sqrt(sum);
 }
 
-// Align b by the argument of <a|b>. Sum the rotated residual directly
-// to avoid cancelling two nearly equal squared norms when the gap is tiny.
+// align b using arg ⟨a|b⟩ and sum the residual directly. subtracting nearly
+// equal squared norms would lose precision for small gaps.
 export function alignedDifference(a,b) {
   let real = 0, imag = 0;
   for (let i=0; i<a.real.length; i++) {
@@ -191,15 +187,13 @@ export function convergence(snapshot, { steps = 8, refine = false } = {}, report
   const startingProbability = norm**2*(L/N)**3;
   const recipe = preparation(snapshot,norm);
   const make = recipe?.make;
-  // A narrow absorber can miss every cell on the starting grid yet
-  // become active under refinement. Use the actual samples on each grid.
+  // a thin absorber can miss every coarse cell centre but reach the finer ones
   const configs = new Map([[N,config],[other,options(snapshot,other)]]);
   if (refine) configs.set(fine,options(snapshot,fine));
   const continuumEnergy = !configs.get(refine ? fine : middle).width && recipe?.energy ? recipe.energy : null;
   const scale = size => norm*(size/N)**1.5;
   const cost = size => (size/N)**3;
-  // Approximate work by voxel count × steps. An optional refinement
-  // measures a second time step on *each* additional spatial grid.
+  // estimate work in cell steps, including both time steps on each refined grid
   const total = steps*((config.dynamic ? 12 : 7) + cost(other)*(refine ? 6 : 4) + (refine ? cost(fine)*6 : 0));
   let done = 0;
 
@@ -227,8 +221,8 @@ export function convergence(snapshot, { steps = 8, refine = false } = {}, report
   const quarterTime = run(snapshot,N,4,true);
   const first = difference(coarseTime,halfTime)/norm;
   const second = difference(halfTime,quarterTime)/norm;
-  // Relative to the h/2 ↔ h/4 gap, the leading h/3 ↔ h/4 gap is
-  // (1/9−1/16)/(1/4−1/16) = 7/27. The uneven ↔ h/4 ratio is 7/3.
+  // relative to the h/2 ↔ h/4 gap, the h/3 ↔ h/4 gap scales as
+  // (1/9−1/16)/(1/4−1/16) = 7/27. the uneven ↔ h/4 ratio is 7/3.
   let cross = null, uneven = null;
   if (config.dynamic) {
     cross = difference(run(snapshot,N,3),quarterTime)/norm;
@@ -299,8 +293,8 @@ export function convergence(snapshot, { steps = 8, refine = false } = {}, report
   };
 }
 
-// Estimate local error of the two-half-step solution. Reject before
-// committing either trial. The reference norm stays fixed under absorption.
+// test the two half-steps before committing either trial. keep the reference
+// norm fixed even when the absorber removes probability.
 export function adaptive(snapshot, { steps = 8, tolerance = 1e-6, maxAttempts = 512 } = {}, report = () => {}) {
   const norm = validate(snapshot,steps);
   if (!(tolerance > 0 && Number.isFinite(tolerance))) throw new RangeError('choose a positive local tolerance');
@@ -338,11 +332,10 @@ export function adaptive(snapshot, { steps = 8, tolerance = 1e-6, maxAttempts = 
     if (third) {
       const c = copyWave(wave);
       for (let j = 0; j < 3; j++) third.step(c.real,c.imaginary,t+j*h/3);
-      // Local error of n equal substeps scales as h^(p+1)/n^p.
-      // Estimate the error of the two-half-step wave that we actually keep.
+      // n equal substeps give local error ∝ h^(p+1)/n^p. keep the two half-steps.
       checked = difference(b,c)/(norm*(1-(2/3)**config.order));
-      // The uneven path has twice the leading local error of two
-      // equal half steps. Their difference estimates the retained error.
+      // the uneven split doubles the leading error, so the difference estimates
+      // the error in the two half-steps
       c.real.set(wave.real);
       c.imaginary.set(wave.imaginary);
       unevenStep(c,t);
@@ -364,7 +357,7 @@ export function adaptive(snapshot, { steps = 8, tolerance = 1e-6, maxAttempts = 
     }
     report({ progress: elapsed/duration, stage: `${trials.length-rejected} accepted · ${rejected} rejected` });
     const factor = 0.9*(tolerance/error)**(1/(config.order+1));
-    // Keep nearly unchanged steps to reuse both sets of propagators.
+    // reuse both propagators when the proposed step barely changes
     if (!accepted || factor > 1.25) h = Math.min(dt*4, h*Math.max(0.2,Math.min(2,factor)));
   }
   return {

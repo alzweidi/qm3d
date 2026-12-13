@@ -24,25 +24,29 @@ test('loads the seeded simulation paused', async ({ page }) => {
   await expect(page.getByText('paused', { exact: true })).toBeVisible();
 });
 
-for (const [potential, snapshot] of [
-  ['free space', 'free-packet.png'],
-  ['plane barrier', 'barrier.png'],
-  ['harmonic', 'harmonic.png'],
-]) {
-  test(`${potential} after three simulation steps`, async ({ page }) => {
-    const preset = button(page, potential);
-    await preset.click();
-    await expect(preset).toHaveAttribute('aria-pressed', 'true');
+test.describe('volume snapshots', () => {
+  test.use({ deviceScaleFactor: 1 });
 
-    // Capture a fixed simulation time, independent of the browser's frame rate.
-    const step = button(page, 'step forward');
-    for (let i = 0; i < 3; i++) await step.click();
-    await expect(button(page, 'run')).toBeEnabled();
-    await expect(page.locator('canvas')).toHaveScreenshot(snapshot, { maxDiffPixelRatio: 0.02 });
-  });
-}
+  for (const [potential, snapshot] of [
+    ['free space', 'free-packet.png'],
+    ['plane barrier', 'barrier.png'],
+    ['harmonic', 'harmonic.png'],
+  ]) {
+    test(`${potential} after three simulation steps`, async ({ page }) => {
+      const preset = button(page, potential);
+      await preset.click();
+      await expect(preset).toHaveAttribute('aria-pressed', 'true');
 
-// Keep the mode selector, sliders and clock out of comparisons of the field.
+      // step by hand so the frame rate can't change the simulation time
+      const step = button(page, 'step forward');
+      for (let i = 0; i < 3; i++) await step.click();
+      await expect(button(page, 'run')).toBeEnabled();
+      await expect(page.locator('canvas')).toHaveScreenshot(snapshot, { maxDiffPixelRatio: 0.02 });
+    });
+  }
+});
+
+// crop out the controls and clock so only the field can change
 async function fieldImage(page: Page) {
   const bounds = await page.locator('canvas').boundingBox();
   if (!bounds) throw new Error('The simulation canvas has no visible bounds');

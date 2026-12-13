@@ -1,10 +1,10 @@
-// Reduced experiments in ℏ = m = 1. No stochastic sampling.
+// reduced models use ℏ = m = 1 throughout
 const { PI, sin, cos, exp, sqrt, hypot, abs } = Math;
 const tau = 2 * PI;
 const sinc = x => x === 0 ? 1 : sin(x) / x;
 
-// Transfer (ψ, ψ') across a constant segment. Using the real basis permits
-// propagating, evanescent and zero-wave-number segments in the same product.
+// a real (ψ, ψ′) basis covers propagating, evanescent and zero-k segments
+// in the same transfer matrix
 function segment(energy, height, width) {
   const q2 = 2 * (energy - height);
   const q = sqrt(abs(q2));
@@ -17,8 +17,8 @@ function multiply([a, b, c, d], [e, f, g, h]) {
   return [a * e + b * g, a * f + b * h, c * e + d * g, c * f + d * h];
 }
 
-// Mirror symmetry makes M₁₁ = M₂₂. The remaining real mismatch is zero at
-// perfect transmission. This form avoids subtraction between large intensities.
+// mirror symmetry gives M₁₁ = M₂₂. the mismatch vanishes at perfect
+// transmission without subtracting two large intensities.
 function mismatch(energy, height, width, gap) {
   const slab = segment(energy, height, width);
   const matrix = gap === undefined ? slab : multiply(multiply(slab, segment(energy, 0, gap)), slab);
@@ -30,7 +30,7 @@ export function transmission(energy, height, width, gap) {
   return 1 / (1 + mismatch(energy, height, width, gap) ** 2);
 }
 
-// Explicitly sample narrow resonances instead of relying on plot resolution.
+// a narrow resonance can fall entirely between plot samples
 export function resonances({ height, width, gap }) {
   const f = energy => mismatch(energy, height, width, gap);
   const peaks = [];
@@ -48,8 +48,8 @@ export function resonances({ height, width, gap }) {
   return peaks;
 }
 
-// Rectangular apertures, equal probability, pure path marker states.
-// u = aX/(λz), separation in slit widths. The integral over u is one.
+// equal rectangular slits with pure path markers. separation is in slit widths.
+// the density integrates to one over u = aX/(λz).
 export function slitPattern({ spacing, marker, phase }) {
   const visibility = sqrt(1 - marker ** 2);
   const envelope = u => sinc(PI * u) ** 2;
@@ -68,8 +68,8 @@ export function squeeze(r, t) {
   return { dx, dp, covariance, position: gaussian(dx), momentum: gaussian(dp) };
 }
 
-// Finite, exactly normalised superposition of standing waves on (0, L).
-// A sine factor in the coefficients localises the initial packet near x₀.
+// normalised standing waves on (0, L). a sine factor in each coefficient
+// localises the initial packet near x₀.
 export function revival({ length, origin, modes, fraction }) {
   const weights = Array.from({ length: 40 }, (_, i) => {
     const n = i + 1;
@@ -99,7 +99,7 @@ export function revival({ length, origin, modes, fraction }) {
   return { wave, density, fidelity: overlapRe ** 2 + overlapIm ** 2, period: 4 * length ** 2 / PI };
 }
 
-// Harmonic 1d ground + first excited state. The y and z oscillators remain in |0⟩.
+// mix the first two oscillator levels along x. both transverse axes stay in |0⟩.
 export function beat({ excited, phase, time, omega }) {
   const c0 = sqrt(1 - excited), c1 = sqrt(excited);
   const angle = PI * phase - omega * time;
@@ -130,8 +130,8 @@ export function bloch({ hopping, force, period }) {
   };
 }
 
-// Unit natural frequency, ground state at t=0. Integrate F cos(νt) exp(it)
-// exactly using midpoint-phase sinc factors, including the ν = 1 limit.
+// unit natural frequency, ground state at t = 0. integrate F cos(νt) exp(it)
+// using midpoint phases and sinc to keep the ν = 1 limit finite.
 export function driven(frequency, force, t) {
   let re = 0, im = 0;
   for (const w of [1 + frequency, 1 - frequency]) {
@@ -143,8 +143,8 @@ export function driven(frequency, force, t) {
   return { quanta: (re ** 2 + im ** 2) / 2, x: sin(t) * re - cos(t) * im, p: cos(t) * re + sin(t) * im };
 }
 
-// Conditional polar angle density in first Born approximation for
-// V = V₀ exp(−r²/(2a²)). Integrating over azimuth supplies the sin θ factor.
+// conditional polar density for V = V₀ exp(−r²/(2a²)) in the first Born
+// approximation. the sin θ factor comes from the solid angle element.
 export function scattering({ width, k }) {
   const b = 2 * (width * k) ** 2;
   const norm = -Math.expm1(-2 * b);

@@ -1,5 +1,5 @@
-// Normalised Hermite functions in units of ħ = 1. Applying the recurrence
-// directly to ψ avoids constructing a large polynomial and factorial.
+// apply the Hermite recurrence directly to normalised ψ (ħ = 1)
+// to avoid large polynomials and factorials
 function mode(coord, centre, mw, order) {
   const scale = Math.sqrt(mw), amplitude = (mw / Math.PI)**0.25;
   return Float64Array.from(coord, x => {
@@ -14,8 +14,7 @@ function mode(coord, centre, mw, order) {
   });
 }
 
-// Sample the continuum oscillator state on this box. The midpoint estimate
-// of its retained probability can exceed one on an under-resolved lattice.
+// coarse midpoint sampling can put the retained probability above one
 export function prepareOscillator(real, imaginary, coord, mass, model, numbers) {
   if (model?.id !== 'harmonic') throw new RangeError('choose the harmonic potential first');
   if (!(mass > 0 && Number.isFinite(mass))) throw new RangeError('choose a positive finite mass');
@@ -56,8 +55,8 @@ export function prepareOscillator(real, imaginary, coord, mass, model, numbers) 
     throw new RangeError('too little of this state lies on the grid. move the trap inward or refine the grid');
   }
 
-  // Commit only after all three axes pass. Separability gives the exact
-  // discrete normalisation factor without a second pass over the cube.
+  // wait for all three axes to pass. separability gives the discrete
+  // normalisation without another pass through the cube.
   const scale = 1 / Math.sqrt(retained);
   let i = 0;
   for (const z of c) for (const y of b) for (const x of a) real[i++] = scale * z * y * x;

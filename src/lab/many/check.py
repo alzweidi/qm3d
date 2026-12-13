@@ -1,6 +1,6 @@
-"""Compare an exported chain with a separate NumPy eigensystem.
+"""compare an exported chain with a separate NumPy eigensystem.
 
-Usage: python3 src/lab/many/check.py qm3d-bose-hubbard.json
+python3 src/lab/many/check.py qm3d-bose-hubbard.json (or - for stdin)
 """
 
 from itertools import combinations_with_replacement
@@ -18,8 +18,8 @@ def verify(record):
     if not (2 <= m <= 8 and 1 <= n <= 8 and len(record['basis']) <= 210):
         raise ValueError("unsupported sector")
 
-    # Generate labelled positions in sorted order, instead of recursion in
-    # the occupation numbers. Removing a particle maps N to N-1 particles.
+    # sorted particle positions give the basis independently of the Rust recursion
+    # each annihilation operator maps the N-particle sector to N−1
     def sector(k):
         return list(combinations_with_replacement(range(m), k))
 
@@ -57,8 +57,7 @@ def verify(record):
     if s['initial'] == 210:
         h0 = hamiltonian(s['initialU'])
         if s['tilt'] == 0:
-            # Solve the reflection-even block directly. This avoids numerical
-            # mixing with a closely spaced odd state in the full eigensystem.
+            # solving the even block keeps a nearby odd state out of the ground vector
             index = {row: i for i, row in enumerate(positions)}
             columns = []
             for i, row in enumerate(positions):
@@ -74,7 +73,7 @@ def verify(record):
         else:
             _, vectors = np.linalg.eigh(h0)
             start = vectors[:, 0]
-        # Fix only the arbitrary real ground-vector sign at the initial time.
+        # fix the arbitrary sign once, at t = 0
         if start @ frames[0]['real'] < 0:
             start = -start
     else:
@@ -105,4 +104,4 @@ def verify(record):
 
 if __name__ == '__main__':
     for file in sys.argv[1:] or ['qm3d-bose-hubbard.json']:
-        verify(json.loads(Path(file).read_text()))
+        verify(json.load(sys.stdin) if file == '-' else json.loads(Path(file).read_text()))

@@ -40,8 +40,7 @@ describe('Dirichlet slices', () => {
     expect(plane.sample(-0.5 + 0.25/n, 0)).toEqual({ real: 1, imaginary: -1, density: 2 });
     const bars = [{ lo: [3, 0, 0], hi: [5, 4, 8] }];
     const mask = re.map((_, i) => +(i % n >= 3 && i % n < 5 && Math.floor(i/n) % n < 4));
-    // Deliberately feed stale, nonzero blocked samples. The mask must also
-    // exclude them from the interpolation next to the bar.
+    // leave stale samples inside the bar to catch interpolation through the mask
     plane.update(re.fill(2), im.fill(-2), 'z', 0, bars, mask);
     for (const x of [-1/n, 0, 1/n]) {
       expect(plane.sample(x, -0.25)).toEqual({ real: 0, imaginary: 0, density: 0 });
@@ -83,7 +82,7 @@ describe('spectral slices', () => {
           i++;
         }
         expect(error).toBeLessThan(1e-6);
-        // Deliberately probe between texels, including both periodic faces.
+        // sample between texels and across both periodic faces
         for (const [u, v] of [[0, 0], [-0.2341, 0.021], [0.5, -0.5]]) {
           const point = slice.sample(u, v);
           expect(point.real).toBeCloseTo(Math.cos(phaseAt(u, v)), 5);
@@ -116,7 +115,7 @@ describe('spectral slices', () => {
       expect(point.real).toBeCloseTo(value(u, v), 6);
       expect(point.imaginary).toBe(0);
     }
-    // A pure imaginary input must get the same cosine, with no real leakage.
+    // an imaginary input should give the same cosine with no real part
     const expected = slice.real.slice();
     slice.update(im, re, 'z', depth);
     expect(slice.real.every(v => v === 0)).toBe(true);
@@ -151,8 +150,8 @@ describe('spectral slices', () => {
     const [re, im] = fillRandomPair(new Float32Array(n ** 3), new Float32Array(n ** 3));
     const slice = createSectionSampler(n, 32);
     slice.update(re, im, 'z', -0.5 + 0.5 / n);
-    // A projection onto alternating signs isolates that axis's Nyquist
-    // coefficient. Correct for the shared corner counted in both projections.
+    // alternating signs pick out the Nyquist coefficient along each axis
+    // both edges lose half their power, leaving a quarter at the shared corner
     function expected(field) {
       let total = 0, xEdge = 0, yEdge = 0, corner = 0;
       for (let i = 0; i < n; i++) {

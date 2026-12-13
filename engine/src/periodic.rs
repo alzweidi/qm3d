@@ -1,6 +1,6 @@
-//! A complete symmetric split step on a periodic cell-centred grid.
-//! The caller supplies complex half-kicks and drift factors. This keeps
-//! sampled potentials, absorption and signed substeps identical across engines.
+//! symmetric split step on a periodic cell-centred grid
+//! the caller supplies the half-kicks and drift factors so both engines
+//! use the same field samples, absorption and signed substeps
 use std::f64::consts::TAU;
 
 const MAX: usize = 128;
@@ -42,8 +42,7 @@ impl Plan {
     #[inline(always)]
     fn butterflies<const N: usize>(&self, x: &mut [(f64, f64)]) {
         let n = N;
-        // Specialise the stage widths used by the interactive grids.
-        // The compiler can then remove dynamic block divisions.
+        // fixed stage widths let the compiler remove the block divisions
         for pair in x[..n].as_chunks_mut::<2>().0 {
             let (a, b) = (pair[0], pair[1]);
             pair[0] = (a.0 + b.0, a.1 + b.1);
@@ -87,8 +86,7 @@ impl Plan {
         for stride in [1, n, n * n] {
             for line in 0..n * n {
                 let start = line % stride + (line / stride) * n * stride;
-                // Fuse the bit reversal into the gather, and use
-                // conj(FFT(conj(x)))/n for an inverse line.
+                // gather in bit-reversed order. inverse lines use conj(FFT(conj(x)))/n
                 for (j, &k) in self.reversed[..n].iter().enumerate() {
                     let i = start + stride * j;
                     x[k] = (real[i], sign * imag[i]);
@@ -104,8 +102,8 @@ impl Plan {
     }
 }
 
-// A cell-centred odd extension enforces zero values on the two
-// faces. Inverse conjugation is fused with the permutation on the return.
+// the odd extension puts a zero on each face. conjugate on the way
+// back while permuting the samples.
 pub(super) fn box_drift(n: usize, real: &mut [f64], imag: &mut [f64], lambda: f64) {
     match n {
         64 => box_lines::<128>(real, imag, lambda),
@@ -188,6 +186,88 @@ pub extern "C" fn periodic(n: usize, ptr: *mut f64, count: usize) -> i32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn box_modes_keep_their_shape_and_pick_up_the_exact_phase() {
+        let lambda = 0.037;
+        for n in [2usize, 4, 8, 16, 32, 64] {
+            let modes = [1, n / 2, n];
+            let angle = std::f64::consts::PI / n as f64;
+            let samples: Vec<_> = (0..n.pow(3))
+                .map(|i| {
+                    modes
+                        .iter()
+                        .zip([1, n, n * n])
+                        .map(|(&mode, stride)| {
+                            (angle * mode as f64 * ((i / stride % n) as f64 + 0.5)).sin()
+                        })
+                        .product::<f64>()
+                })
+                .collect();
+            let mut real = samples.clone();
+            let mut imag: Vec<_> = samples.iter().map(|x| -0.5 * x).collect();
+            box_drift(n, &mut real, &mut imag, lambda);
+            let k2 = angle.powi(2) * modes.iter().map(|j| j * j).sum::<usize>() as f64;
+            let (s, c) = (-2. * lambda * k2).sin_cos();
+            for (i, x) in samples.iter().enumerate() {
+                let err = (real[i] - x * (c + 0.5 * s)).hypot(imag[i] - x * (s - 0.5 * c));
+                assert!(err < 1e-12, "n={n}, cell={i}, error={err}");
+            }
+        }
+    }
+
+    #[test]
+    fn periodic_phase_ramp_translates_a_complex_pulse_between_distinct_kicks() {
+        for n in [2usize, 4, 8, 16, 32, 64] {
+            let size = n.pow(3);
+            let count = 6 * size;
+            let handle = crate::alloc(count);
+            let from = n - 1 + n * n;
+            let to = (2 % n) * n;
+            crate::with_buffer(handle, count, |a| {
+                a[from] = 3.;
+                a[size + from] = 4.;
+                for i in 0..size {
+                    a[2 * size + 2 * i] = 1.;
+                    // a Fourier phase ramp translates by (+1, +2, −1) cells
+                    let dot = i % n + 2 * (i / n % n) + n - i / (n * n);
+                    let j = 4 * size + 2 * i;
+                    (a[j + 1], a[j]) = (-TAU * dot as f64 / n as f64).sin_cos();
+                }
+                let kick = &mut a[2 * size..4 * size];
+                (kick[2 * from], kick[2 * from + 1]) = (0., 0.5);
+                (kick[2 * to], kick[2 * to + 1]) = (0.8, -0.6);
+                0
+            });
+            assert_eq!(periodic(n, handle, count), 0);
+            crate::with_buffer(handle, count, |a| {
+                for i in 0..size {
+                    let (r, b) = if i == to { (-0.7, 2.4) } else { (0., 0.) };
+                    assert!((a[i] - r).hypot(a[size + i] - b) < 1e-13);
+                }
+                0
+            });
+            crate::release(handle, count);
+        }
+    }
+
+    #[test]
+    fn periodic_rejects_invalid_grids_buffers_and_nonfinite_results() {
+        let count = 6 * 2usize.pow(3);
+        let handle = crate::alloc(count);
+        assert_eq!(periodic(3, handle, 6 * 27), -2);
+        assert_eq!(periodic(128, handle, 6 * 128usize.pow(3)), -2);
+        assert_eq!(periodic(2, handle, count - 1), -2);
+        assert_eq!(periodic(2, std::ptr::null_mut(), count), -1);
+        crate::with_buffer(handle, count, |data| {
+            data[0] = f64::NAN;
+            0
+        });
+        assert_eq!(periodic(2, handle, count), -3);
+        crate::release(handle, count);
+        assert_eq!(periodic(2, handle, count), -1);
+    }
+
     #[test]
     fn signed_nyquist_and_nontrivial_modes_match_direct_transform() {
         let n = 8;

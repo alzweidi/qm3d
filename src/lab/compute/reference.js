@@ -2,10 +2,8 @@ import { fft3d } from '../../physics/fft.js';
 import { createCoordinateArray } from '../../physics/quantum.js';
 import { potentialField, sourceWave, validateJob } from './propagation.js';
 
-// Independent implementation of the periodic second-order split for the
-// optional high-resolution check. At 256³ the two FP64 arrays cost 256 MiB.
-// Avoid full-volume kinetic and potential tables. Re-evaluate V on demand
-// and index the kinetic phase by the integer shell kx² + ky² + kz².
+// independent second-order periodic split. at 256³ the FP64 wave alone takes
+// 256 MiB, so evaluate V on demand and index the kinetic phase by kx² + ky² + kz².
 export function referenceWave(job, progress = () => {}) {
   const dt = validateJob({ ...job, backend: 'gpu' });
   if (job.source === 'live') throw new Error('use the simulator reference for a live wave');

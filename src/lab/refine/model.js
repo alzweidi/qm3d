@@ -3,8 +3,7 @@ import { slitExperiment } from '../../physics/slits.js';
 export const apertures = ['closed','negative','positive','both'];
 export const grids = [64,128,256,384,512];
 
-// Compare a fixed physical preparation on aligned meshes. No interpolation
-// or Fourier projection of the paused wave crosses a solid face.
+// prepare each aligned grid from scratch to avoid interpolating through the wall
 export function runGrid(engine, { openings, n, half = false }) {
   const mask = apertures.indexOf(openings);
   if (mask < 0 || !grids.includes(n) || typeof half !== 'boolean') throw new RangeError('invalid slit comparison');

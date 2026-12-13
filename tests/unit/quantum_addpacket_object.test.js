@@ -25,7 +25,6 @@ describe('quantum.js addPacket3D object-arg overload', () => {
     const sx = 0.6, sy = 0.6, sz = 0.6;
     const kx = 0.5, ky = 0, kz = 0;
 
-    // positional call (scale = 1.0)
     addPacket3D(
       psiRePos, psiImPos, coord, N,
       cx, cy, cz,
@@ -35,7 +34,7 @@ describe('quantum.js addPacket3D object-arg overload', () => {
       gX, gY, gZ, pX, pY, pZ
     );
 
-    // object overload call (omit scale to hit default value path)
+    // the object form should default to the same unit scale
     addPacket3D({
       psiRe: psiReObj,
       psiIm: psiImObj,

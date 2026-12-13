@@ -2,8 +2,7 @@ import { Plane, Raycaster, Vector2, Vector3 } from 'three';
 
 const coordinate = x => (Math.abs(x) < 0.005 ? 0 : x).toFixed(2);
 
-// A hover reading follows the pointer. On click or tap it follows a fixed
-// location in the plane as the field, depth and camera change independently.
+// hover follows the pointer. a click or tap pins a point in the plane as depth and camera change.
 export function attachProbe({ camera, volume, renderer, length }, axis, marker) {
   const canvas = renderer.domElement;
   const pointer = new Vector2();

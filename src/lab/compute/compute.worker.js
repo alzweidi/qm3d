@@ -16,8 +16,8 @@ self.onmessage = async ({ data: job }) => {
     }
     if (job.verify && job.N === 128 && !limits.cpu.includes(128))
       throw new Error('insufficient reported memory for a 128³ reference');
-    // Match the simulator's FP64 backend when continuing a paused wave.
-    // The 128³ and 256³ reference has its own bounded-memory CPU path.
+    // continue live waves on the simulator's FP64 backend.
+    // the 128³ and 256³ checks use a separate CPU solver to limit memory use.
     if (job.N <= 64 && (job.backend !== 'gpu' || job.verify)) await bootEngine();
     const started = performance.now();
     let backend = 'cpu', reason = null, result, reference;

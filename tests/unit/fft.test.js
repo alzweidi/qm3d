@@ -2,8 +2,8 @@ import { describe, it, expect, vi } from 'vitest';
 import { rmsRelativeErrorComplex as rmsRelativeError, fillRandomPair, expectFft1dPlanEquivalence, compute3dRoundTripError } from '../utils/testUtils.js';
 import { fft1d, fft3d, cMul, cExp, makeFFTPlan, fft1d_p, runFFTSelfTests } from '../../src/physics/fft.js';
 
-// Independent separable reference using the original radix-2 transform.
-// Test each direction directly so two opposite ordering errors cannot cancel.
+// check each direction against the original radix-2 transform
+// a round trip alone can hide two opposite ordering errors
 function referenceFFT3d(re, im, n, inverse) {
   const a = new Float64Array(n), b = new Float64Array(n);
   for (const stride of [1, n, n*n]) {
@@ -180,11 +180,10 @@ describe('fft.js', () => {
 
     const plan = makeFFTPlan(N);
 
-    // forward both using canonical fft
+    // use the same spectrum for both inverses to isolate the normalisation
     fft1d(re1, im1, false);
     fft1d(re2, im2, false);
 
-    // inverse: compare planned vs canonical (covers inverse normalization branch)
     fft1d(re1, im1, true);
     fft1d_p(re2, im2, true, plan);
 
@@ -202,9 +201,9 @@ describe('fft.js', () => {
     const re2 = re1.slice();
     const im2 = im1.slice();
 
-    const badPlan = makeFFTPlan(8); // wrong size
+    const badPlan = makeFFTPlan(8);
     fft1d(re1, im1, false);
-    fft1d_p(re2, im2, false, badPlan); // should fallback internally
+    fft1d_p(re2, im2, false, badPlan); // a mismatched plan should fall back to fft1d
 
     for (let i = 0; i < N; i++) {
       expect(Math.abs(re1[i] - re2[i])).toBeLessThan(1e-10);
@@ -227,7 +226,6 @@ describe('fft.js', () => {
     const rnd = vi.spyOn(Math, 'random').mockImplementation(() => { throw new Error('rand fail'); });
     expect(() => runFFTSelfTests()).toThrow();
     expect(err).toHaveBeenCalled();
-    // cleanup
     rnd.mockRestore();
     log.mockRestore();
     err.mockRestore();

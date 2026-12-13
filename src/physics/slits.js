@@ -1,7 +1,6 @@
 import { createPotentialFunction, potentialModels } from './potentials.js';
 
-// The incident packet starts on the negative x side. At t = 1.75 the two
-// diffracted waves overlap well before the box edges dominate the pattern.
+// launch from negative x. at t = 1.75 the waves overlap before the box edges dominate.
 export const slitExperiment = {
   N: 64, L: 16, mass: 1, dtScale: 0.125, absorbFrac: 0.24, absorbStrength: 8, steps: 224,
   packet: { centre: [-3.5, 0, 0], widths: [0.85, 2, 1.2], k: [4, 0, 0], phase: 0, amplitude: 1 },
@@ -10,8 +9,7 @@ export const slitExperiment = {
 const slits = potentialModels.find(model => model.id === 'doubleSlit');
 const defaults = Object.fromEntries(slits.params.map(p => [p.key, p.value]));
 
-// Use a native cell for the reference plane. Do not silently wrap the
-// screen to the incident side or place it inside an unusually thick wall.
+// pick a downstream cell. a thick wall can leave no room for a screen.
 function geometry(coord, { centre = [0, 0, 0], params = {} }) {
   const n = coord.length, dx = coord[1] - coord[0];
   if (n < 2 || !(dx > 0)) throw new RangeError('expected an increasing coordinate grid');
@@ -28,9 +26,9 @@ export function slitScreen(coord, model) {
   return model.id === slits.id ? geometry(coord, model).screen : null;
 }
 
-// The normal q points downstream, u crosses the two openings and v runs
-// along each slit. The screen is an instantaneous ∫|ψ|² dv on one native
-// q plane. It neither absorbs the wave nor counts cumulative crossings.
+// q points downstream, u across the openings and v along them. the screen
+// samples ∫|ψ|² dv on one q plane at the current time. it absorbs nothing
+// and keeps no count of earlier crossings.
 export function measureSlits(real, imaginary, coord, model) {
   if (model.id !== slits.id) throw new RangeError('choose the double slit potential');
   const { n, dx, centre, params, axis, halfWidth, q, u, v, plane, screen } = geometry(coord, model);
@@ -49,8 +47,7 @@ export function measureSlits(real, imaginary, coord, model) {
     const downstream = distance >= halfWidth;
     for (let j = 0; j < n; j++) {
       point[u] = coord[j];
-      // V is constant along v. Use exactly the same wall and openings as
-      // the stepper, including slits cut off by the edge of the domain.
+      // V is constant along v. use the solver's mask even for slits clipped by the box.
       if (!downstream && potential(point[0], point[1], point[2]) === 0) continue;
       let line = 0, index = i*stride[q] + j*stride[u];
       for (let k = 0; k < n; k++, index += stride[v]) {

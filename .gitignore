@@ -25,11 +25,11 @@ pids
 *.seed
 *.pid.lock
 
-# coverage directory used by tools like istanbul
+# coverage
 coverage/
 *.lcov
 
-# playwright artifacts
+# playwright reports
 playwright-report/
 test-results/
 
@@ -51,23 +51,23 @@ jspm_packages/
 .rts2_cache_es/
 .rts2_cache_umd/
 
-# optional REPL history
+# node history
 .node_repl_history
 
 # output of 'npm pack'
 *.tgz
 
-# yarn Integrity file
+# yarn integrity file
 .yarn-integrity
 
 # parcel-bundler cache (https://parceljs.org/)
 .cache
 .parcel-cache
 
-# Next.js build output
+# next.js build output
 .next
 
-# Nuxt.js build / generate output
+# nuxt.js build output
 .nuxt
 
 # caches
@@ -92,11 +92,11 @@ temp/
 *.sln
 *.sw?
 
-# OS generated files
+# system files
 Thumbs.db
 ehthumbs.db
 Desktop.ini
 
-# Rust build output
+# rust build output
 /engine/target/
 /src/engine/qm3d.wasm

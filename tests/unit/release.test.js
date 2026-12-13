@@ -27,7 +27,7 @@ describe('coherent two-site release', () => {
     const output = release('wells', settings);
     const E = Math.hypot(settings.bias/2, settings.coupling);
     const a = E * settings.time;
-    // The reference right orbital itself carries the +i transfer phase.
+    // the right reference orbital already carries the +i transfer phase
     expect(overlap(left, output)).toEqualCloseTo([Math.cos(a), -settings.bias*Math.sin(a)/(2*E)], 11);
     expect(overlap(right, output)).toEqualCloseTo([settings.coupling*Math.sin(a)/E,0], 11);
     const info = releaseInfo('wells',settings);

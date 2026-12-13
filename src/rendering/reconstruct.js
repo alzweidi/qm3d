@@ -1,6 +1,5 @@
-// Double the resolution of a periodic complex field by symmetric Fourier
-// interpolation. Even texels coincide with the input samples. Subtract
-// 1/(4n) from each texture coordinate to align the two cell-centred grids.
+// double the periodic grid by Fourier interpolation. original samples sit
+// on even texels, so subtract 1/(4n) from each texture coordinate.
 export function createReconstruction(n) {
   if (!Number.isInteger(n) || n < 2 || n % 2) throw new RangeError('Expected an even grid size');
   const size = 2 * n;
@@ -10,17 +9,15 @@ export function createReconstruction(n) {
   const im = new Float64Array(size);
   const half = n / 2;
 
-  // Split the Nyquist coefficient equally between ±n/2. Its cosine is
-  // zero at every midpoint. The remaining Fourier sum is a real kernel,
-  // symmetric about each midpoint, for both components of the wave.
+  // split Nyquist equally between ±n/2. the cosine vanishes at midpoints,
+  // leaving a real symmetric kernel for both wave components.
   const kernel = new Float64Array(half);
   for (let j = 0; j < half; j++) {
     kernel[j] = (j % 2 ? -1 : 1) / (n * Math.tan(Math.PI * (j + 0.5) / n));
   }
 
   function extend(inputRe, inputIm, start, step, target, stride) {
-    // Cache a whole line with periodic padding so that y and z can be
-    // filled in place and the convolution never needs to wrap an index.
+    // pad one line periodically so y and z can update in place without wrapping indices
     for (let j = 0; j < n; j++) {
       const k = start + j * step;
       const wrap = j < half ? j + half + n : j - half;
@@ -28,8 +25,7 @@ export function createReconstruction(n) {
       im[j + half] = im[wrap] = inputIm[k];
     }
 
-    // Interpolate two adjacent midpoints together. The previous outer
-    // samples become the inner ones, halving the number of loads per tap.
+    // pair adjacent midpoints. reusing the outer samples as inner ones halves the loads per tap.
     for (let j = 0; j < n; j += 2) {
       const centre = j + half;
       let leftRe = re[centre + 1], leftIm = im[centre + 1];
@@ -60,7 +56,7 @@ export function createReconstruction(n) {
   }
 
   function update(inputRe, inputIm) {
-    // Interpolate x, then y in each even z plane. Fill odd planes last.
+    // fill x then y on even z planes before interpolating odd planes
     for (let z = 0; z < n; z++) {
       const base = z * 2 * size * size;
       for (let y = 0; y < n; y++) {

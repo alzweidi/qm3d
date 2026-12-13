@@ -1,5 +1,4 @@
-// Parse once, then reuse the expression for every lattice point. Only the
-// functions and symbols listed here are accessible from a potential.
+// parse once for the whole grid. potentials can only use the symbols and functions below.
 const unary = {
   exp: Math.exp, log: Math.log, sqrt: Math.sqrt, abs: Math.abs,
   sin: Math.sin, cos: Math.cos, tan: Math.tan,
@@ -17,16 +16,14 @@ function combine(op, left, right) {
     case '*': return () => left() * right();
     case '/': return () => left() / right();
     case '^':
-      // Quadratic wells and Gaussian envelopes occur on every sample.
+      // squares occur at every sample of a quadratic well or Gaussian envelope
       if (right.value === 2) return () => { const u = left(); return u*u; };
       return () => left() ** right();
   }
 }
 
-/**
- * Compile a real scalar potential in box coordinates. Sampling is allocation
- * free. The caller checks the sampled field for singular or excessive values.
- */
+// sampling in box coordinates allocates nothing. the caller checks
+// for singularities and excessive values.
 export function compilePotential(source) {
   if (typeof source !== 'string' || !source.trim()) throw new Error('enter a potential');
   if (source.length > 256) throw new Error('use at most 256 characters');
@@ -52,7 +49,7 @@ export function compilePotential(source) {
       expect(')');
       return inside;
     }
-    // Negation binds less tightly than exponentiation, so -x^2 = -(x^2).
+    // powers bind before negation, so −x² = −(x²)
     if (token === '-' || token === '+') {
       const arg = expression(precedence['^']);
       return token === '-' ? () => -arg() : arg;
@@ -82,8 +79,8 @@ export function compilePotential(source) {
     throw new Error('expected a number, variable or function');
   }
 
-  // The engine visits x fastest. A term without x or r only needs to be
-  // calculated once per row, including when the potential changes in time.
+  // x varies fastest. terms independent of x and r need evaluating only once
+  // per row, even in a driven field.
   function cacheRow(evaluate) {
     const row = new Float64Array(4);
     let valid = false;
@@ -102,7 +99,7 @@ export function compilePotential(source) {
     let left = term();
     while (Object.hasOwn(precedence, tokens[cursor]) && precedence[tokens[cursor]] >= min) {
       const op = tokens[cursor++];
-      // Powers group right to left. Other binary operations group left to right.
+      // powers group right to left, all other binary operators left to right
       const right = expression(precedence[op] + (op === '^' ? 0 : 1));
       left = combine(op, left, right);
     }

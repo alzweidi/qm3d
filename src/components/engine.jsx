@@ -1,6 +1,3 @@
-// main quantum wave engine component
-// orchestrates physics simulation, rendering, and user interface
-
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Controls, { potentials, defaultModel } from './controls.jsx';
 import { Header, PhaseKey, Transport, ViewTools, WavePicker } from './workspace.jsx';
@@ -47,7 +44,6 @@ function waveNumberLimits(dx) {
 }
 
 export default function QuantumWaveEngine() {
-  // simulation parameters
   const [N, setN] = useState(32);
   const [L, setL] = useState(10);
   const dx = useMemo(() => L / N, [L, N]);
@@ -72,7 +68,7 @@ export default function QuantumWaveEngine() {
   const [absorbFrac, setAbsorbFrac] = useState(0.15);
   const [absorbStrength, setAbsorbStrength] = useState(3);
 
-  // wave packet parameters
+  // incident packet
   const [phase, setPhase] = useState(0);
   const [widths, setWidths] = useState(null);
   const [sigma, setSigma] = useState(0.6);
@@ -84,7 +80,6 @@ export default function QuantumWaveEngine() {
   const [y0, setY0] = useState(0);
   const [z0, setZ0] = useState(0);
 
-  // visualisation
   const [mode, setMode] = useState('volume');
   const [current, setCurrent] = useState(true);
   const [orbit, setOrbit] = useState(false);
@@ -129,7 +124,6 @@ export default function QuantumWaveEngine() {
   const [recordElapsedSec, setRecordElapsedSec] = useState(0);
   const profilerEnabled = useProfilerEnabled();
 
-  // refs for dom and three.js
   const mountRef = useRef(null);
   const threeRef = useRef({});
   const initialPeakRef = useRef(null);
@@ -163,7 +157,6 @@ export default function QuantumWaveEngine() {
     return `${mm}:${ss}`;
   }, [recordElapsedSec]);
 
-  // physics arrays
   const psiReRef = useRef(null);
   const psiImRef = useRef(null);
   const coord = useMemo(() => createCoordinateArray(N, L), [N, L]);
@@ -173,7 +166,7 @@ export default function QuantumWaveEngine() {
         dt, mass, model, width: capWidth, strength: absorbStrength, order: effectiveOrder,
       });
     } catch (error) {
-      // A domain change can expose a previously unsampled singularity.
+      // resizing the box can land a sample on a singularity
       return { error: error.message };
     }
   }, [coord, L, dt, mass, model, capWidth, absorbStrength, effectiveOrder]);
@@ -214,8 +207,7 @@ export default function QuantumWaveEngine() {
           data.potential = 0;
         }
         if (data && !evolution.dynamic && !capWidth) {
-          // Compare like with like. Reopening the panel, changing the
-          // propagator or preparing a new wave starts a new interval.
+          // measure drift from the last change of wave, propagator or panel
           const ref = referenceRef.current;
           if (ref?.evolution !== evolution || ref.measure !== measure) {
             referenceRef.current = { evolution, measure, time, energy: data.energy };
@@ -304,7 +296,6 @@ export default function QuantumWaveEngine() {
     }
   }, [L, coord, N]);
 
-  // initialise arrays when n or l changes
   useEffect(() => {
     const newSize = N * N * N;
     psiReRef.current = new Float64Array(newSize);
@@ -318,7 +309,7 @@ export default function QuantumWaveEngine() {
     initialiseVisualisation();
   }, [N, L, coord, initialiseVisualisation]);
 
-  // Apply the new slider bounds in the same render as the grid change.
+  // clamp to the new grid before rendering its sliders
   function resizeGrid(nextN, nextL) {
     if (N === nextN && L === nextL) return;
     if (model.hardWall && model.id === 'doubleSlit') changeModel(defaultModel('doubleSlit'));
@@ -341,14 +332,13 @@ export default function QuantumWaveEngine() {
     setX0(clampPosition);
     setY0(clampPosition);
     setZ0(clampPosition);
-    // Grid refinement must not change the incident momentum or its energy.
+    // refining the grid must leave the incident momentum alone
     setK0x(clampK);
     setK0y(clampK);
     setK0z(clampK);
   }
 
-  // Keep the paused field separate from disposable worker buffers. Each tab
-  // starts from exactly the same full-precision wave and Hamiltonian.
+  // keep one copy of the paused wave outside the buffers workers can transfer
   function openLab(initialTab = 'experiments', detectorPlane = null) {
     setRunning(false);
     setFps(null);
@@ -456,7 +446,7 @@ export default function QuantumWaveEngine() {
     setTrends([]);
     setEmpty(false);
     setFps(null);
-    // Wait until the new grid, optics and Hamiltonian agree before injecting.
+    // inject only once the new grid, optics and Hamiltonian agree
     pendingBeamRef.current = true;
     if (window.matchMedia?.('(max-width: 780px)').matches) {
       mountRef.current.parentElement.scrollIntoView({ block: 'start' });
@@ -464,7 +454,6 @@ export default function QuantumWaveEngine() {
     setRunning(true);
   }
 
-  // Sample once after a configuration change and when playback stops.
   useEffect(() => {
     const id = requestAnimationFrame(() => refresh());
     return () => cancelAnimationFrame(id);
@@ -561,13 +550,12 @@ export default function QuantumWaveEngine() {
 
   function changeAxis(direction) {
     setAxis(direction);
-    // If the new plane would be edge-on, turn to face it.
+    // turn towards the slice if it would be edge-on
     const { camera, controls } = threeRef.current;
     const alignment = Math.abs(camera.position[direction] - controls.target[direction]);
     if (alignment < 0.15 * camera.position.distanceTo(controls.target)) faceSlice(direction);
   }
 
-  // handle window resize
   useEffect(() => {
     const onWindowResize = () => {
       const { renderer, camera, points } = threeRef.current;
@@ -653,7 +641,7 @@ export default function QuantumWaveEngine() {
       setPhysicsError(error.message);
     }
     if (stop) setRunning(false);
-    // Keep the last fully completed step, including any loss through the absorber.
+    // a failed batch still keeps its completed steps, including any absorption
     clockRef.current.textContent = elapsedRef.current.toFixed(dt < 0.001 ? 6 : 3);
     updateVisualisation();
     renderOnce();
@@ -662,14 +650,12 @@ export default function QuantumWaveEngine() {
     return !stop;
   }, [evolution, model, updateVisualisation, renderOnce, refresh, dt, captureFrame]);
 
-  // animation loop
   useEffect(() => {
     if (lab) return;
     let raf = 0;
     const pace = createPacer(rate, dt);
 
-    // Count completed intervals over wall time. Averaging reciprocal frame
-    // times overweights fast frames and hides intermittent stalls.
+    // averaging 1/Δt gives fast frames too much weight and hides stalls
     let start, frames = 0;
     const updateFps = (t) => {
       if (start == null) {
@@ -698,8 +684,7 @@ export default function QuantumWaveEngine() {
         lastOrbitTime = t;
       }
       if (running) {
-        // State updates are asynchronous. Stop this loop immediately so
-        // a pending React render cannot allow another batch of steps.
+        // stop here. React may take another frame to apply the pause.
         const count = rate ? pace(t) : stepsPerFrame;
         if (count || orbit) updateFps(t);
         if (!count && orbit) renderDirect();
@@ -888,7 +873,7 @@ export default function QuantumWaveEngine() {
     recorderRef.current?.stop();
   }
 
-  // Open shared recipes in the lab for inspection before replacing a wave.
+  // let the user inspect a shared setup before replacing the current wave
   const [sharedTab] = useState(() => {
     const hash = globalThis.location?.hash ?? '';
     if (hash.startsWith('#experiment=')) return 'experiments';
@@ -906,9 +891,7 @@ export default function QuantumWaveEngine() {
     return () => cancelAnimationFrame(id);
   });
 
-  // run self-tests on mount
   useEffect(() => {
-    // avoid running FFT self-tests during unit/component test runs
     if (import.meta?.env?.MODE !== 'test' && import.meta?.env?.DEV) {
       runFFTSelfTests();
     }

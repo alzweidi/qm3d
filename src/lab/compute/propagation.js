@@ -8,8 +8,7 @@ export const grids = [32, 64, 128, 256];
 export const free = { id: 'free', centre: [0, 0, 0], params: {} };
 export const maxSteps = n => grids.includes(n) ? 256 : 0;
 
-// A refinement can change the potential samples while preserving the
-// integrator's physical step. The reference spacing affects Δt only.
+// the reference grid sets Δt only. sample V on the current grid.
 export function stepSize({ L, N, dtScale, stepGrid = N }) {
   if (stepGrid !== N && !(N >= 128 && (stepGrid === 32 || stepGrid === 64)))
     throw new Error('choose the simulator grid or the current grid for the time step');
@@ -36,7 +35,7 @@ export function solver({ N, model, order = 2, absorbing, absorbFrac, absorbStren
 }
 
 function packetSettings(L) {
-  // The worker uses kx. The simulator uses k(x − x₀) + φ, with φ in degrees.
+  // the worker uses kx, the simulator k(x − x₀) + φ with φ in degrees
   return { x0: -L / 6, y0: 0, z0: 0, k0x: 8 * Math.PI / L, k0y: 0, k0z: 0,
     sigma: L / 14, widths: null, amp: 1, phase: 120 };
 }
@@ -52,8 +51,8 @@ export function resultPatch({ source, N, L, model, mass, dtScale }, { real, imag
   };
 }
 
-// Regression limits for this discrete solver. These do not bound splitting
-// error, the effect of the boundary or the error in a continuum observable.
+// these limits check agreement on one grid. splitting, boundary and
+// continuum errors need separate checks.
 export function tolerance(job, gpu) {
   if (!gpu) return 1e-9;
   const cycles = job.model.id === 'free' && !solver(job).width ? 1 : job.steps;
@@ -69,8 +68,7 @@ export function comparePrecision(result, reference) {
     norm += reference.real[i] ** 2 + reference.imaginary[i] ** 2;
     error += (real[i] - reference.real[i]) ** 2 + (imaginary[i] - reference.imaginary[i]) ** 2;
   }
-  // Uniform cell volumes cancel. Keep global phase and compare surviving
-  // amplitudes without renormalising either state, even with an absorber.
+  // cell volumes cancel. keep the global phase and any loss to the absorber.
   return Math.sqrt(error / norm);
 }
 
@@ -82,9 +80,8 @@ export function unstableResult(result, width) {
     [result.error, result.cpuError].some(v => v != null && (!Number.isFinite(v) || v > limit));
 }
 
-// At 256³ the wave and any potential kick require separate 128 MiB
-// bindings. Check the per-binding limits, gate on known hardware and
-// memory, and still handle allocation failures at run time.
+// at 256³ the wave and kick each need a 128 MiB binding.
+// the device limits don't guarantee either allocation will succeed.
 export function capabilities(adapter, { deviceMemory, hardwareConcurrency }) {
   const limits = adapter?.limits;
   const software = !!adapter?.info?.isFallbackAdapter;
@@ -117,8 +114,8 @@ export function validateJob(job) {
   if (job.backend === 'gpu' && !solver(job).gpu) throw new Error('hard walls and fourth order require the cpu');
   if (N === 256 && job.backend === 'cpu') throw new Error('grid exceeds the cpu memory budget');
   const dt = stepSize(job);
-  // Match both workers' repeated additions. Near the notebook limit,
-  // time + steps * dt can round down even when the final clock exceeds it.
+  // repeat the worker's additions. near the notebook limit, time + steps * dt
+  // can round down even when the worker runs past the limit.
   let end = checkedTime(time);
   for (let i = 0; i < steps; i++) end += dt;
   checkedTime(end);
@@ -137,7 +134,7 @@ export function potentialField({ model, mass }) {
   };
 }
 
-// Cell-centred coordinates, ħ = 1. For the benchmark,
+// two modes on a cell-centred grid with ħ = 1.
 // ψ = (1 + exp(i(k·r − Et))) / √(2L³), with k = (3,−2,1) 2π/L.
 export function sourceWave(job, elapsed = 0) {
   const { N, L, source, mass } = job;
@@ -172,8 +169,7 @@ export function sourceWave(job, elapsed = 0) {
   };
 }
 
-// Large results stay in the worker. Accumulate only diagnostics and one
-// exact central slice, keeping full arrays exclusively on simulator grids.
+// above 64³ only the diagnostics and central slice leave the worker
 export function collector(job, elapsed, reference) {
   const { N, L, source } = job;
   const count = N ** 3;

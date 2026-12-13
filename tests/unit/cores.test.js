@@ -59,7 +59,7 @@ describe('phase singularities', () => {
     const next = new Map();
     let toroidal = 0, poloidal = 0;
     const radius = 2 * 0.235 * L / Math.sqrt(3);
-    // Integrate the two angles around and through the torus independently.
+    // count turns around and through the torus separately
     for (let j = 0; j < 3*count; j += 6) {
       const [x, y, z, u, v, w] = p.subarray(j, j + 6);
       const a = Math.hypot(x, y) - radius, b = Math.hypot(u, v) - radius;
@@ -85,8 +85,7 @@ describe('phase singularities', () => {
     seedWave('linked', real, imag, coord, L);
     const count = lines.update(real, imag);
     const next = new Map();
-    // Only one of the second ring's two crossings of the xy plane can
-    // lie inside the disk bounded by the first circle.
+    // the second ring crosses the xy plane twice, once inside the first ring
     let crossings = 0;
     for (let j = 0; j < 3*count; j += 6) {
       const [x, y, z, u, v, w] = lines.positions.subarray(j, j + 6);
@@ -116,7 +115,7 @@ describe('phase singularities', () => {
     for (const kind of ['orbital', 'gaussian', 'collision']) {
       seedWave(kind, real, imag, coord, 10);
       expect(lines.update(real, imag)).toBe(0);
-      // A change of global phase must leave the zero set unchanged.
+      // a global phase shift leaves the zeros in place
       for (let i = 0; i < real.length; i++) {
         const r = real[i], j = imag[i];
         real[i] = 0.6*r - 0.8*j;

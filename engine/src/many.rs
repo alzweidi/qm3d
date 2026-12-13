@@ -1,6 +1,5 @@
-//! Fixed-number, single-band Bose–Hubbard chain, open ends, ħ = 1.
-//! The entire occupation sector is retained. Time evolution uses all
-//! eigenvectors of the static post-quench Hamiltonian, without a timestep.
+//! single-band Bose–Hubbard chain with fixed particle number, open ends and ħ = 1
+//! time evolution uses the full post-quench eigensystem in this number sector
 use std::collections::BTreeMap;
 use std::f64::consts::FRAC_PI_2;
 
@@ -19,7 +18,7 @@ struct Setup {
     adjacent: f64,
     tilt: f64,
     duration: f64,
-    // Fock basis index or LIMIT for a quench from a ground state.
+    // index in the Fock basis, or LIMIT for a quench from the ground state
     initial: usize,
     initial_u: f64,
 }
@@ -53,8 +52,7 @@ fn occupations(setup: Setup) -> Vec<State> {
     out
 }
 
-// Keep the original sparse operator separate from the eigensolver. Use it
-// again for the residuals and <H> at every recorded time.
+// keep the original sparse operator for the residuals and each sample of ⟨H⟩
 struct Hamiltonian {
     rows: Vec<Vec<(usize, f64)>>,
     scale: f64,
@@ -126,9 +124,9 @@ fn dot(a: &[f64], b: &[f64]) -> f64 {
     a.iter().zip(b).map(|(x, y)| x * y).sum()
 }
 
-// Cyclic symmetric Jacobi rotations. Row p of vectors stores eigenvector p.
-// The stopping criterion controls entries. Certify against the original
-// operator separately so a small off-diagonal alone cannot pass the check.
+// cyclic Jacobi rotations. row p of vectors holds eigenvector p.
+// small off-diagonal entries end the sweep. the original operator
+// gives a separate check on each eigenpair.
 fn diagonalise(h: &Hamiltonian) -> Result<Spectrum, i32> {
     let d = h.rows.len();
     let mut a = vec![0.0; d * d];
@@ -272,17 +270,15 @@ fn solve(setup: Setup, out: &mut [f64]) -> Result<(), i32> {
         );
         let mut s0 = diagonalise(&h0)?;
         prep_gap = s0.values[1] - s0.values[0];
-        // The selected ground vector is ill-conditioned near degeneracy.
+        // near degeneracy the ground vector is ill-conditioned
         if prep_gap <= 1e-10 * h0.scale || s0.residuals[0] > 1e-7 * prep_gap {
             return Err(3);
         }
         start = std::mem::take(&mut s0.vectors[0]);
         if tilt == 0.0 {
-            // Nonpositive hopping matrix elements mean taking |v| cannot
-            // raise its energy. A unique ground state can thus be chosen
-            // nonnegative and must be even under reflection. Remove the
-            // spurious odd admixture that can survive a tiny residual if
-            // the lowest pair is closely spaced.
+            // hopping entries are non-positive, so |v| cannot raise the energy.
+            // a unique ground state is therefore even under reflection.
+            // remove odd contamination that a small gap can hide in the residual.
             for (i, &state) in basis.iter().enumerate() {
                 let mut mirror = state;
                 mirror[..sites].reverse();
@@ -317,9 +313,8 @@ fn solve(setup: Setup, out: &mut [f64]) -> Result<(), i32> {
         .sum::<f64>()
         .sqrt();
     let weights: Vec<_> = spec.vectors.iter().map(|v| dot(&start, v)).collect();
-    // With exact scalar arithmetic, unitarity and the triangle inequality
-    // bound the propagated state error by the initial reconstruction
-    // mismatch plus t times this weighted sum of eigenpair residuals.
+    // in exact arithmetic, unitarity bounds the error by the initial
+    // reconstruction error plus t times this weighted sum of residuals
     let defect_rate: f64 = weights
         .iter()
         .zip(&spec.residuals)
@@ -477,8 +472,8 @@ mod tests {
 
     #[test]
     fn diagonalises_interacting_dimer_for_attractive_and_repulsive_bosons() {
-        // Antisymmetric doublon has eigenvalue U. The symmetric doublon
-        // couples to |11> by -2J. The two-state block has a closed solution.
+        // the antisymmetric doublon has energy U. the symmetric one couples
+        // to |11⟩ by −2J, leaving a two-state block we can solve exactly.
         for u in [-8.0, -0.25, 0.0, 3.0, 8.0] {
             let s = Setup {
                 interaction: u,
@@ -626,7 +621,7 @@ mod tests {
             close(frame[5], 4.);
             close(frame[6], 4.);
         }
-        // A tilted chain has no such symmetry.
+        // a tilt breaks reflection symmetry
         let asymmetric = Setup { tilt: 0.1, ..s };
         let data = run(asymmetric);
         assert!(frames(asymmetric, &data).next().unwrap()[5] > 7.9);

@@ -1,7 +1,6 @@
 import { useState } from 'react';
 
-// Read straight from the sampled potential. A sharp wall narrower than a
-// cell must look as coarse here as it does to the propagator.
+// plot the sampled wall so sub-cell features look as coarse as they do to the solver
 export function sampleProfile(V, coord, model) {
   const { id, params, centre } = model;
   const n = coord.length;
@@ -86,8 +85,7 @@ export function Observables({ data }) {
   </>;
 }
 
-// Check the realised mask, including the two edges of the periodic box.
-// A narrow opening may disappear completely between cell centres.
+// check both periodic edges too. a narrow opening can miss every cell centre.
 export function slitResolution(values, coord, model) {
   const { params, centre } = model;
   if (params.height === 0) return 'zero height leaves no wall.';
@@ -123,8 +121,7 @@ export function SlitReadout({ data, L }) {
   if (!data) return null;
   const { axis, transverse, values, screen, beyond, inside, time } = data;
   const peak = values ? Math.max(...values) : 0;
-  // Use a common lower bound on the vertical scale so an empty or closed
-  // screen never looks as bright as a transmitted beam.
+  // a shared scale floor keeps a faint leak from looking like a full beam
   const limit = Math.max(0.02, peak);
   const path = values?.map((v, i) =>
     (i ? 'L' : 'M') + (i+0.5)*280/values.length + ' ' + (65 - 62*v/limit)).join('');

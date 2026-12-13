@@ -1,6 +1,6 @@
-//! Hard-slit reference calculation for the fixed incident packet.
-//! The wall is invariant in z and W = Wx + Wy + Wz. The exact factorisation
-//! ψ(x,y,z) = u(x,y) v(z) is preserved by every discrete substep as well.
+//! hard-slit reference for the fixed incident packet
+//! the wall is uniform along z and W = Wx + Wy + Wz, so every substep
+//! preserves the factorisation ψ(x,y,z) = u(x,y) v(z)
 use std::f64::consts::PI;
 
 #[derive(Clone, Copy, Default)]
@@ -18,9 +18,9 @@ impl Complex {
     }
 }
 
-// D has diagonal 2 inside a segment, plus 1 for each adjacent hard face.
-// The tridiagonal factors solve (I + (-1/12 + ia)D) w = Dψ, then
-// ψ ← ψ - 2ia w. Each connected line has zero flux at its two end faces.
+// the diagonal of D is 2 plus 1 for each adjacent hard face
+// solve (I + (-1/12 + ia)D) w = Dψ, then ψ ← ψ - 2ia w.
+// each connected line has zero flux through both ends.
 pub(super) struct Line {
     a: f64,
     factors: Vec<(Complex, Complex)>,
@@ -75,7 +75,7 @@ impl Line {
 }
 
 fn normalise(u: &mut [Complex]) {
-    // Store square roots of cell probabilities, including quadrature weights.
+    // amplitudes include the square roots of the quadrature weights
     let scale = u.iter().map(|z| z.norm()).sum::<f64>().sqrt().recip();
     u.iter_mut().for_each(|z| z.scale(scale));
 }
@@ -88,9 +88,9 @@ pub struct Reading {
     pub screen: Vec<f64>,
 }
 
-/// Mask bits 0 and 1 open the negative and positive slits respectively.
-/// The aperture and incident packet are fixed in physical units. Each time
-/// mesh ends at t = 7/4. L can be extended with the cap thickness held fixed.
+/// bits 0 and 1 open the negative and positive slits respectively.
+/// every grid ends at t = 7/4. changing L leaves the aperture, packet
+/// and absorber thickness fixed in physical units.
 pub fn calculate(
     n: usize,
     length: usize,
@@ -199,8 +199,8 @@ pub fn calculate(
         solid: 0.,
         screen: Vec::with_capacity(n),
     };
-    // Compare profiles at the same physical plane as the 64³ app, even if it
-    // falls halfway between two refined cells. Interpolate the density only.
+    // x = 3.625 is a cell centre on 64³. on finer grids interpolate
+    // the density at the same plane.
     let plane = (3.625 + length as f64 / 2.) / dx - 0.5;
     let k = plane.floor() as usize;
     let f = plane.fract();

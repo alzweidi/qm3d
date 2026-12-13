@@ -6,7 +6,7 @@ import { sampleProfile } from '../../src/components/measurements.jsx';
 
 function renderControls(overrides = {}) {
   const props = {
-    // sim params
+    // grid and time step
     N: 32, setN: vi.fn(),
     L: 10, setL: vi.fn(),
     dtScale: 0.08, setDtScale: vi.fn(),
@@ -16,7 +16,7 @@ function renderControls(overrides = {}) {
     mass: 1, setMass: vi.fn(),
     order: 2, setOrder: vi.fn(),
     setInspecting: vi.fn(),
-    // absorbing
+    // absorbing layer
     absorbing: true, setAbsorbing: vi.fn(),
     absorbFrac: 0.15, setAbsorbFrac: vi.fn(),
     absorbStrength: 3, setAbsorbStrength: vi.fn(),
@@ -31,7 +31,7 @@ function renderControls(overrides = {}) {
     x0: -5, setX0: vi.fn(),
     y0: 0, setY0: vi.fn(),
     z0: 0, setZ0: vi.fn(),
-    // viz
+    // display
     densityScale: 1.2, setDensityScale: vi.fn(),
     showPhase: true, setShowPhase: vi.fn(),
     // potentials
@@ -231,7 +231,7 @@ describe('sampled potential profile', () => {
     ['doubleSlit', { axis: 'x' }, 'y', [300, 310, 320, 330]],
     ['ring', { axis: 'z' }, 'x', [320, 321, 322, 323]],
   ])('samples %s along the correct axis through the nearest available cell', (id, params, axis, values) => {
-    // A decimal digit for each index, so swapping axes or offsets changes the samples.
+    // one digit per axis makes swapped indices and offsets visible
     const V = Float64Array.from({ length: 64 }, (_, i) =>
       100 * Math.floor(i / 16) + 10 * (Math.floor(i / 4) % 4) + i % 4);
     const coord = [-1.5, -0.5, 0.5, 1.5];

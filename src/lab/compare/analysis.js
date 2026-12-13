@@ -3,8 +3,7 @@ import { fft3d } from '../../physics/fft.js';
 import { propagator } from '../wave.js';
 
 export function orientation(axis) {
-  // Match the front-facing view in the simulator. Horizontal increases
-  // right, vertical increases up. All axes use the same cell spacing.
+  // match the simulator's front view with positive axes pointing right and up
   const normal = 'xyz'.indexOf(axis);
   return [normal === 0 ? 1 : 0, normal === 2 ? 1 : 2, normal];
 }
@@ -50,8 +49,7 @@ export function makeComparison(snapshot, alternate) {
   return {
     step(n) {
       for (let i = 0; i < n; i++) {
-        // If either field is invalid at the next midpoint the worker
-        // aborts and discards the pair. Never present unequal times.
+        // discard both waves if either step fails so their clocks can't diverge
         const next = checkedTime(time + snapshot.dt);
         for (const { wave, evolution } of systems) evolution.step(wave.real, wave.imaginary, time);
         time = next;

@@ -1,7 +1,6 @@
 import { renormalize } from './physics/quantum.js';
 
-// Packets and the knot scale with the box. The oscillator has a fixed
-// length scale of one simulation unit at ħ = m = ω = 1.
+// only the oscillator has a fixed length scale (ħ = m = ω = 1). the rest scale with L.
 export function seedWave(kind, real, imaginary, coord, L) {
   const n = coord.length;
   const positions = kind === 'orbital' ? coord : Array.from(coord, x => x / L);
@@ -10,8 +9,7 @@ export function seedWave(kind, real, imaginary, coord, L) {
     for (const y of positions) {
       for (const x of positions) {
         if (kind === 'vortex') {
-          // The two modes have opposite winding numbers ±2 around z.
-          // (x ± iy)² exp(ikz) gives four helical fringes when superposed.
+          // opposite windings (x ± iy)² with phases ±kz give four helical fringes
           const u = x*x - y*y;
           const v = 2*x*y;
           const envelope = Math.exp(-0.5 * ((x*x + y*y) / 0.16**2 + (z / 0.25)**2));
@@ -21,10 +19,9 @@ export function seedWave(kind, real, imaginary, coord, L) {
           real[i] = envelope * (u*Math.cos(a) - v*Math.sin(a) + ratio*(u*Math.cos(b) + v*Math.sin(b)));
           imaginary[i] = envelope * (u*Math.sin(a) + v*Math.cos(a) + ratio*(u*Math.sin(b) - v*Math.cos(b)));
         } else if (kind === 'linked') {
-          // Two perpendicular circles. Each passes once through the other's
-          // disk. The positive envelope preserves the zeros of both factors.
+          // each circle passes once through the other's disc. a positive envelope keeps both zeros.
           const radius = 0.234, centre = radius / 2;
-          // Round the radial coordinate at the axes without shifting either zero.
+          // smooth the axes without moving either zero
           const smooth = 0.05, radial = Math.hypot(radius, smooth);
           const a = Math.hypot(x + centre, y, smooth) - radial;
           const b = Math.hypot(x - centre, z, smooth) - radial;
@@ -35,8 +32,8 @@ export function seedWave(kind, real, imaginary, coord, L) {
           real[i] = envelope * (a*b - z*y);
           imaginary[i] = envelope * (a*y + z*b);
         } else if (kind === 'trefoil') {
-          // Inverse stereographic projection onto |u|² + |v|² = 1.
-          // u³ / (√3/2)³ = v² / (1/2)² gives a single (2,3) torus knot.
+          // inverse stereographic projection onto |u|² + |v|² = 1.
+          // the (2,3) knot lies on u³ / (√3/2)³ = v² / (1/2)².
           const a = 0.235;
           const radius2 = x*x + y*y + z*z;
           const d = radius2 + a*a;
@@ -45,15 +42,14 @@ export function seedWave(kind, real, imaginary, coord, L) {
           const c = 2 / (3 * Math.sqrt(3));
           const re = c*ur*(ur*ur - 3*ui*ui) - (vr*vr - vi*vi);
           const im = c*ui*(3*ur*ur - ui*ui) - 2*vr*vi;
-          // A positive envelope concentrates probability near |u|² = 3/4
-          // and sharpens the bright braid without changing zeros or winding.
+          // weight the region near |u|² = 3/4 without changing the zeros or winding
           const offset = d * (1 - (4 / 3) * (ur*ur + ui*ui));
           const envelope = Math.exp(-0.5 * (offset / 0.0235)**2) * (0.125 + re*re + im*im);
           real[i] = envelope * re;
           imaginary[i] = envelope * im;
         } else if (kind === 'orbital') {
-          // The ℓ = 4 harmonics with m = ±2 about y, mixed 3:1.
-          // Their shared quadratic factor puts nodes on a double cone.
+          // mix the ℓ = 4, m = ±2 harmonics about y in a 3:1 ratio.
+          // their common factor puts the nodes on a double cone.
           const transverse = x*x + z*z;
           const envelope = (transverse - 6*y*y) * Math.exp(-0.5 * (transverse + y*y));
           real[i] = envelope * (z*z - x*x);

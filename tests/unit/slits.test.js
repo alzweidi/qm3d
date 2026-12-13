@@ -28,8 +28,8 @@ describe('slit geometry and diagnostics', () => {
   ])('rotates wall and probe together with the %s axis', (axis, transverse, centre, index) => {
     const coord = createCoordinateArray(16, 8);
     const real = new Float64Array(16**3), imaginary = real.slice();
-    // Place unequal probabilities in the two slits, the strip and the
-    // downstream screen. The wave deliberately has non-unit norm.
+    // give each slit, the strip and the screen a different weight
+    // leave the wave unnormalised to catch accidental rescaling
     real[index(9, 3, 7)] = 0.1;
     real[index(10, 9, 1)] = 0.2;
     imaginary[index(10, 6, 2)] = 0.3;
@@ -92,7 +92,7 @@ describe('double slit launch on the production 3D grid', () => {
     const { beyond, inside, screen, values } = measureSlits(real, imaginary, coord, model);
     expect(inside).toBeLessThan(0.001);
     if (openings === 'closed') {
-      // This includes any finite-barrier transmission and periodic re-entry.
+      // this includes finite-barrier transmission and periodic re-entry
       expect(beyond).toBeLessThan(0.0003);
     } else {
       expect(beyond).toBeGreaterThan(0.35);

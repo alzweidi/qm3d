@@ -1,7 +1,6 @@
 import { createSpectralCurrent } from './spectralCurrent.js';
 
-// A fixed Halton sequence in probability coordinates follows the evolving
-// distribution without drawing a new random set of seeds on every frame.
+// a fixed Halton sequence in probability coordinates tracks the wave without reseeding each frame
 function radicalInverse(i, base) {
   let value = 0;
   for (let weight = 1 / base; i > 0; weight /= base) {
@@ -11,15 +10,11 @@ function radicalInverse(i, base) {
   return value;
 }
 
-/**
- * Sample instantaneous streamlines, ordered in the direction of current.
- * update returns the number of active vertices for a LineSegments draw.
- * Both buffers are reused. Each world-space xyz has a matching taper.
- * The shader samples phase and intensity directly from the wave texture.
- *
- * The FFT lattice has power-of-two dimensions, x fastest, with cell centres
- * numbered 0 ... n-1. Coordinates on the box faces are -0.5 and n-0.5.
- */
+// trace instantaneous streamlines along the current. update returns the active
+// LineSegments vertex count. each xyz has a matching taper. the shader reads
+// phase and intensity from the wave texture.
+// the power-of-two grid runs fastest along x, with centres 0 … n−1 and faces
+// at −0.5 and n−0.5.
 export function createCurrentLines(n, L, count = 512, segments = 24) {
   const dx = L / n;
   const stride = n * n;
@@ -44,7 +39,7 @@ export function createCurrentLines(n, L, count = 512, segments = 24) {
   let confined = false;
   const cell = i => confined ? Math.max(0, Math.min(n-1, i)) : i & mask;
 
-  // Form m j = Im(conj(ψ) ∇ψ) before interpolation. Unit tangents cancel m.
+  // form m j = Im(conj(ψ) ∇ψ) before interpolation. unit tangents cancel m.
   function prepare(real, imag) {
     let peak = 0;
     for (let z = 0; z < n; z++) {
@@ -76,8 +71,8 @@ export function createCurrentLines(n, L, count = 512, segments = 24) {
     return peak;
   }
 
-  // Invert a conditional cumulative distribution along one axis. Bilinearly
-  // interpolate adjacent rows so seeds can cross cell boundaries smoothly.
+  // invert the conditional distribution along one axis. interpolate between
+  // rows so seeds cross cell boundaries smoothly.
   function quantile(mass, q, y = 0, z = 0) {
     const y0 = cell(Math.floor(y)) * n, y1 = cell(Math.ceil(y)) * n;
     const z0 = cell(Math.floor(z)) * stride, z1 = cell(Math.ceil(z)) * stride;
@@ -145,8 +140,8 @@ export function createCurrentLines(n, L, count = 512, segments = 24) {
       while (direction > 0 ? i < segments : i > 0) {
         const a = tx, b = ty, c = tz;
         let h = direction * step;
-        // Midpoint RK2 with shorter steps on tight bends. Break at a
-        // stagnation point instead of tracing back over the last segment.
+        // shorten the midpoint RK2 step on tight bends. stop at stagnation
+        // points to avoid retracing the last segment.
         if (!sample(x + h*a/2, y + h*b/2, z + h*c/2)) break;
         if (a*tx + b*ty + c*tz < 0.94) {
           h *= 0.5;
@@ -174,7 +169,7 @@ export function createCurrentLines(n, L, count = 512, segments = 24) {
         const t = (i - first) / (last - first);
         const f = Math.min(t / 0.76, (1-t) / 0.24);
         const taper = f*f * (3 - 2*f);
-        // Interior vertices occur twice in a LineSegments draw.
+        // LineSegments needs each interior vertex twice
         const copies = i === first || i === last ? 1 : 2;
         for (let k = 0; k < copies; k++, vertices++) {
           positions[3*vertices] = path[3*i];

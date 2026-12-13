@@ -12,8 +12,8 @@ function normalise(v) {
   return v.map(a => a / norm);
 }
 
-// H = ε σz/2 − J σx, |ψ(0)⟩ = |left⟩. Retain the complex phase
-// between wells, which becomes measurable after the orbitals overlap.
+// for H = ε σz/2 − J σx and |ψ(0)⟩ = |left⟩, the relative phase
+// becomes measurable once the orbitals overlap
 function doublet(p) {
   const { splitting, right } = wells(p);
   const angle = splitting * p.time / 2;
@@ -28,11 +28,11 @@ function doublet(p) {
   };
 }
 
-// Infinite-chain solution of i ċₙ = −J(cₙ₋₁ + cₙ₊₁) − Fdn cₙ.
-// Remove the tilt with cₙ = exp(i nωt) aₙ, ω=Fd. Each Fourier amplitude
-// a(k) gains exp[i (4J/ω) sin(ωt/2) cos(k+ωt/2)]. The largest phase
-// amplitude on the sliders is 16. Bessel orders near ±128 are negligible.
-// The physical 3d observation window is a separate, measured truncation.
+// infinite chain with i ċₙ = −J(cₙ₋₁ + cₙ₊₁) − Fdn cₙ.
+// write cₙ = exp(i nωt) aₙ with ω = Fd to remove the tilt.
+// each a(k) gains exp[i (4J/ω) sin(ωt/2) cos(k+ωt/2)].
+// the phase amplitude is at most 16, so Bessel orders near ±128 contribute
+// negligibly. measure truncation by the 3d window separately.
 export function latticeAmplitudes({ force, hopping, period, time }) {
   const omega = force * period, turn = time * omega;
   const scale = omega === 0 ? 2*hopping*time : 4*hopping*Math.sin(turn/2)/omega;
@@ -59,9 +59,8 @@ function lattice(p) {
   if (!(d >= 1 && d <= 3)) throw new RangeError('choose a lattice spacing from 1 to 3');
   let actual = 0;
   for (let i = 0; i < modes; i++) actual += d * (i - modes/2) * (re[i]**2 + im[i]**2);
-  // Fit the largest contiguous block with three standard deviations
-  // between the outermost centres and either edge, then slide the window
-  // to maximise retained probability. Even blocks centre between sites.
+  // leave 3σ on each edge, then slide the widest block to keep the most
+  // probability. even blocks centre between sites.
   const count = 1 + Math.floor((L - 6*Math.min(0.32*d, 0.4) + 1e-12)/d);
   const sigma = Math.min(0.32*d, 0.5, (L - (count - 1)*d)/6);
   let start = 0, best = -1, offset = 0;
@@ -89,9 +88,8 @@ function gaussian(centre, sigma) {
   return normalise(x.map(u => Math.exp(-0.25*((u-centre)/sigma)**2)));
 }
 
-// Symmetric Löwdin orthogonalisation by polar iteration on actual samples.
-// With σ ≤ 0.32d the row sums of |G−I| are below 0.62. The iteration
-// converges quadratically, preserving left/right symmetry and all site phases.
+// symmetric Löwdin orthogonalisation preserves reflection symmetry and site phases.
+// for σ ≤ 0.32d the row sums of |G−I| stay below 0.62, giving quadratic convergence.
 function orbitals(states, sigma) {
   let basis = states.map(s => gaussian(s.x, sigma));
   for (let step = 0; step < 10; step++) {
@@ -146,9 +144,8 @@ export function releaseInfo(id, p) {
   return { ...info, highK, warnings };
 }
 
-// Instantaneous release into a free periodic cube. Site orbitals and
-// transverse profiles are orthonormal in discrete sample units, hence
-// the factor Δx^(−3/2) in the continuum-normalised wave.
+// release into a free periodic cube. the orbitals and transverse profiles are
+// orthonormal on the grid, so continuum normalisation needs Δx^(−3/2).
 export function release(id, p) {
   const { re, im, sigma } = prepareLine(id,p);
   const real = new Float64Array(N**3), imaginary = new Float64Array(N**3);

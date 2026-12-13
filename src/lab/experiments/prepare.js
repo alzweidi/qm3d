@@ -9,14 +9,14 @@ const N = 64, L = 16;
 
 function barrierBeam({ width, gap, energy }) {
   const edge = gap === undefined ? width / 2 : gap / 2 + width;
-  // Keep the centre at least 3.75σ from both the barrier and the grid
-  // boundary. Round down to the simulator's 0.05 width increment.
+  // round down to a 0.05 step so the centre stays at least 3.75σ
+  // from both the barrier and the box edge
   const sigma = Math.floor(20 * (L / 2 - edge) / 7.5) / 20;
   return { x0: -(L / 2 + edge) / 2, sigma, k0x: Math.sqrt(2 * energy) };
 }
 
-// The launched Gaussian is separable. Its discrete x spectrum gives the
-// full 3d marginal exactly, including truncation and the periodic seam.
+// the Gaussian separates, so its discrete x spectrum gives the full 3d
+// marginal including truncation and the periodic seam
 export function beamSpectrum(p) {
   const { x0, sigma, k0x } = barrierBeam(p);
   const coord = createCoordinateArray(N, L);
@@ -41,7 +41,7 @@ function revive(p) {
   const coord = createCoordinateArray(N, length);
   const state = revival(p);
   const real = new Float64Array(N ** 3), imaginary = real.slice();
-  // The chart omits the y,z ground-state phase. Both contribute E₁.
+  // the chart omits the y and z phases. each axis contributes E₁.
   const phase = -4 * Math.PI * p.fraction;
   const c = Math.cos(phase), s = Math.sin(phase);
   const line = Array.from(coord, x => state.wave(x + length/2));
@@ -60,8 +60,8 @@ function revive(p) {
   };
 }
 
-// All preparations use fresh field buffers. The box has an exact map
-// between the analytical clock and the three-dimensional state.
+// each preparation gets its own buffers. in the box, the analytical clock
+// determines the full 3d state.
 export function prepare(id, p) {
   if (id === 'wells' || id === 'lattice') return release(id, p);
   if (id === 'revival') return revive(p);

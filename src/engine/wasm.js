@@ -1,5 +1,4 @@
-// Each web worker owns its instance and heap. Never cache a typed array
-// across a call that might grow that heap.
+// each worker has its own heap. growing it invalidates existing typed array views.
 let pending;
 export function loadEngine() {
   pending ??= (async () => {

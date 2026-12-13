@@ -79,8 +79,7 @@ export default function Pulse({ snapshot, spin, beam, pair, setPair, apply, sour
     { ...spin, theta: rad(spin.theta), phi: rad(spin.phi), tilt: rad(spin.tilt) });
   const data = result && input && analyse(result, input, rad(beta));
 
-  // Only momentum and drift affect the two branch orbitals. Changing a
-  // spin preparation or analyser reuses the same pair of propagated waves.
+  // only momentum and drift change the orbitals. reuse both for a new spin or analyser.
   useEffect(() => {
     if (!running) return;
     let worker, live = true;

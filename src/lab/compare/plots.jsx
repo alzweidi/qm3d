@@ -26,8 +26,7 @@ function drawSurface(canvas, field, N, range) {
     const z = height(field[x + y * N]);
     return [28 + (x * 437 + y * 144) / (N - 1), 465 - y * 189 / (N - 1) - z * 217];
   };
-  // Draw the back strips first. Colour and height share one energy scale
-  // across the two cuts, including zero even for constant potentials.
+  // draw back to front. both cuts share a colour and height scale that includes zero.
   ctx.lineWidth = 1;
   for (let y = N - 2; y >= 0; y--) for (let x = 0; x < N - 1; x++) {
     const value = field[x + y * N], t = height(value);

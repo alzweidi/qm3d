@@ -41,13 +41,13 @@ describe('initial wave functions', () => {
 
   it.each([32, 64])('resolves the six alternating trefoil piercings of z = 0 at n = %i', n => {
     const { real, imaginary } = wave('trefoil', createCoordinateArray(n, L));
-    // The plane bisects two grid layers. Interpolate ψ before taking its phase.
+    // the plane lies halfway between layers, so interpolate ψ before taking its phase
     const phase = (x, y) => {
       const i = lin(x, y, n/2 - 1, n), j = i + n*n;
       return Math.atan2(imaginary[i] + imaginary[j], real[i] + real[j]);
     };
-    // u = √3/2 exp(2it), v = 1/2 exp(3it) crosses this plane at t = kπ/3.
-    // Count phase turns around a small square enclosing each crossing.
+    // the curve (u, v) = (√3/2 exp(2it), 1/2 exp(3it)) crosses this plane at t = kπ/3
+    // count phase turns on a small square around each crossing
     for (let k = 0; k < 6; k++) {
       const t = k * Math.PI / 3;
       const radius = 0.235 * Math.sqrt(3) / (2 - Math.cos(3*t));
@@ -74,8 +74,8 @@ describe('initial wave functions', () => {
     const potential = new Float32Array(n**3);
     presetHarmonic(potential, grid, n);
     expect(calculateEnergy(real, imaginary, potential, n, L)).toBeCloseTo(4 + 1.5, 4);
-    // Integrate the y component of r × j over the box. The m = ±2
-    // weights are 9:1, giving ⟨Lᵧ⟩ = 1.6 before finite difference error.
+    // integrate the y component of r × j over the box
+    // the 9:1 weights for m = ±2 give ⟨Lᵧ⟩ = 1.6 up to finite difference error
     let angularMomentum = 0;
     const flux = (i, j) => real[i]*imaginary[j] - imaginary[i]*real[j];
     for (let i = 0; i < real.length; i++) {
@@ -103,7 +103,7 @@ describe('initial wave functions', () => {
     const a = line + peak, b = line + N - 1 - peak;
     expect(density[a]).toBeGreaterThan(density[line + N / 2 - 1]);
     expect(density[a]).toBeCloseTo(density[b], 6);
-    // The sign of Im(ψ* ∂xψ) gives the direction of probability flow.
+    // the sign of Im(ψ* ∂xψ) gives the flow direction
     const current = i => real[i] * (imaginary[i + 1] - imaginary[i - 1])
       - imaginary[i] * (real[i + 1] - real[i - 1]);
     expect(current(a)).toBeGreaterThan(0);

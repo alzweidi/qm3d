@@ -17,8 +17,6 @@ import {
 } from '../../src/physics/quantum.js';
 import { fft3d } from '../../src/physics/fft.js';
 
-// lin moved to tests/utils/testUtils.js
-
 describe('quantum.js', () => {
   function meanX(psiRe, psiIm, coord, N, cellVol) {
     let sum = 0;
@@ -72,13 +70,12 @@ describe('quantum.js', () => {
     const { N, L, dx, size, psiRe, psiIm, sRe, sIm, gX, gY, gZ, pX, pY, pZ } = st;
     const coord = createCoordinateArray(N, L);
 
-    // Set kx to 2π/dx = 2π * N / L, which aliases to m=0 on the discrete grid
+    // one full turn per cell aliases to the zero mode
     const kx = 2 * Math.PI / dx;
     addPacket3D(psiRe, psiIm, coord, N, 0, 0, 0, 0.6, 0.6, 0.6, kx, 0, 0, 1, gX, gY, gZ, pX, pY, pZ);
 
     fft3d(psiRe, psiIm, N, false, sRe, sIm);
 
-    // Find argmax in spectrum
     let maxV = -Infinity, maxI = -1;
     for (let i = 0; i < size; i++) {
       const v = psiRe[i] * psiRe[i] + psiIm[i] * psiIm[i];
@@ -87,7 +84,6 @@ describe('quantum.js', () => {
     const x = maxI % N;
     const y = Math.floor(maxI / N) % N;
     const z = Math.floor(maxI / (N * N));
-    // Expect DC along all axes due to aliasing
     expect(x).toBe(0);
     expect(y).toBe(0);
     expect(z).toBe(0);
@@ -97,7 +93,7 @@ describe('quantum.js', () => {
     const N = 8;
     const L = 2 * Math.PI;
     const { kx2, ky2, kz2 } = createKSpaceArrays(N, L);
-    // expected frequencies: [0,1,2,3,-4,-3,-2,-1]
+    // before squaring, the modes run 0, 1, 2, 3, −4, −3, −2, −1
     const expectedSq = [0,1,4,9,16,9,4,1];
     expect(Array.from(kx2)).toEqualCloseTo(expectedSq, 10);
     expect(Array.from(ky2)).toEqualCloseTo(expectedSq, 10);
@@ -122,43 +118,38 @@ describe('quantum.js', () => {
     const k2 = kArrays.kx2[x] + kArrays.ky2[y] + kArrays.kz2[z];
     const theta = -0.5 * k2 * dt;
     const id = lin(x, y, z, N) << 1;
-    // expK is stored in Float32; allow a realistic tolerance
+    // expK rounds each component to single precision
     expect(expK[id]).toBeCloseTo(Math.cos(theta), 7);
     expect(expK[id + 1]).toBeCloseTo(Math.sin(theta), 7);
   });
 
   it('buildPotentialExponentials honors V and CAP decay', () => {
     const N = 2;
-    const size = N * N * N; // 8
+    const size = N * N * N;
     const V = new Float32Array(size);
-    // v: [0,1,-2, 0,0,0, 0,0] to test different angles
     V[0] = 0; V[1] = 1; V[2] = -2;
     const dt = 0.1;
     const absorbStrength = 3;
     const expVh = new Float32Array(2 * size);
 
-    // case 1: no CAP
     buildPotentialExponentials(expVh, V, null, dt, absorbStrength);
     let theta = -0.5 * V[1] * dt;
     let j = (1 << 1);
-    // float32 rounding on expVh components
     expect(expVh[j]).toBeCloseTo(Math.cos(theta), 7);
     expect(expVh[j + 1]).toBeCloseTo(Math.sin(theta), 7);
 
-    // case 2: with CAP
+    // the absorber should change the magnitude and leave the phase alone
     const capS2 = new Float32Array(size);
-    capS2[2] = 2; // non-zero cap only at index 2
+    capS2[2] = 2;
     buildPotentialExponentials(expVh, V, capS2, dt, absorbStrength);
     theta = -0.5 * V[2] * dt;
     const decay = Math.exp(-0.5 * absorbStrength * capS2[2] * dt);
     j = (2 << 1);
     const mag = Math.hypot(expVh[j], expVh[j + 1]);
-    // use relative tolerance suitable for Float32 computations
     const rel = Math.abs(mag - decay) / Math.max(decay, 1e-12);
     expect(rel).toBeLessThan(1e-7);
-    // angle still follows theta
     const ang = Math.atan2(expVh[j + 1], expVh[j]);
-    expect(ang).toBeCloseTo(theta, 7); // allow some wrap/precision tolerance
+    expect(ang).toBeCloseTo(theta, 7);
   });
 
   it('buildPotentialExponentials throws when buffer lengths are inconsistent', () => {
@@ -175,7 +166,7 @@ describe('quantum.js', () => {
 
   it('createAbsorbingBoundary interior is zero and edges positive/symmetric', () => {
     const N = 8;
-    const cap = createAbsorbingBoundary(N, 0.25); // nAbs=2
+    const cap = createAbsorbingBoundary(N, 0.25); // two cells per face
 
     const interiorIndex = lin(4, 4, 4, N);
     expect(cap[interiorIndex]).toBe(0);
@@ -183,7 +174,6 @@ describe('quantum.js', () => {
     const edgeIndex = lin(0, 4, 4, N);
     expect(cap[edgeIndex]).toBeGreaterThan(0);
 
-    // symmetry checks
     const x = 1, y = 2, z = 3;
     const a = cap[lin(x, y, z, N)];
     const ax = cap[lin(N - 1 - x, y, z, N)];
@@ -197,22 +187,19 @@ describe('quantum.js', () => {
   it('potentialHalfStep applies complex multiply per cell', () => {
     const psiRe = new Float32Array([1, 0.5]);
     const psiIm = new Float32Array([0, -1]);
-    // expVh for angles [0, -π/2]
     const expVh = new Float32Array([
       Math.cos(0), Math.sin(0),
       Math.cos(-Math.PI / 2), Math.sin(-Math.PI / 2)
     ]);
     potentialHalfStep(psiRe, psiIm, expVh);
-    // after multiply: index 0 stays (1,0); index 1 rotates by -π/2
+    // the first cell is unchanged and the second rotates by −π/2
     expect(psiRe[0]).toBeCloseTo(1, 12);
     expect(psiIm[0]).toBeCloseTo(0, 12);
-    // (0.5 - i) * (0 - i) = (-1) * 0.5 + ... compute explicitly
-    // let (a+ib)*(c+id) with c=0, d=-1 => real = a*c - b*d = 0 - (-1)*(-1)???
-    // better compute numerically from initial
+    // (0.5 − i)(−i) = −1 − 0.5i
     const a = 0.5, b = -1;
     const c = 0, d = -1;
-    const nr = a * c - b * d; // 0 - (-1)*(-1) = -1
-    const ni = a * d + b * c; // 0.5*(-1) + (-1)*0 = -0.5
+    const nr = a * c - b * d;
+    const ni = a * d + b * c;
     expect(psiRe[1]).toBeCloseTo(nr, 12);
     expect(psiIm[1]).toBeCloseTo(ni, 12);
   });
@@ -242,7 +229,6 @@ describe('quantum.js', () => {
     const L = 10;
     const size = N * N * N;
 
-    // initial random psi
     const psiReA = new Float64Array(size);
     const psiImA = new Float64Array(size);
     fillRandomPair(psiReA, psiImA);
@@ -251,8 +237,7 @@ describe('quantum.js', () => {
     const expK = new Float64Array(2 * size);
     const expVh = new Float64Array(2 * size);
 
-    // case 1: V=0, no CAP
-    const V = new Float64Array(size); // zeros
+    const V = new Float64Array(size);
     buildKineticExponentials(expK, kArrays, N, 0.02);
     buildPotentialExponentials(expVh, V, null, 0.02, 0);
 
@@ -264,7 +249,7 @@ describe('quantum.js', () => {
     const norm1 = calculateNorm(psiReA, psiImA, 1);
     expect(Math.abs(norm1 - norm0)).toBeLessThan(1e-12);
 
-    // case 2: with CAP
+    // apply the absorber on the next step
     const psiReB = psiReA.slice();
     const psiImB = psiImA.slice();
     const capS2 = createAbsorbingBoundary(N, 0.25);
@@ -302,19 +287,19 @@ describe('quantum.js', () => {
     const i0 = psiIm.slice();
     timeStep(psiRe, psiIm, expVh, expK, N, sRe, sIm);
 
-    // FFT round-trips introduce tiny numeric noise; assert small RMS relative error
+    // even at dt = 0 the FFT round trip introduces rounding error
     const rel = rmsRel(psiRe, psiIm, r0, i0);
     expect(rel).toBeLessThan(1e-7);
   });
 
   it('potentialHalfStep throws when array lengths are inconsistent', () => {
     const psiRe = new Float32Array(4);
-    const psiIm = new Float32Array(3); // wrong length
+    const psiIm = new Float32Array(3);
     const expVh = new Float32Array(8);
     expect(() => potentialHalfStep(psiRe, psiIm, expVh)).toThrow(/same length/);
 
     const psiIm2 = new Float32Array(4);
-    const badExp = new Float32Array(6); // not 2 * psi length
+    const badExp = new Float32Array(6);
     expect(() => potentialHalfStep(psiRe, psiIm2, badExp)).toThrow(/expVh.length === 2 \* psi length/);
   });
 
@@ -322,7 +307,7 @@ describe('quantum.js', () => {
     const N = 4;
     const size = N * N * N;
     const psiRe = new Float32Array(size);
-    const psiIm = new Float32Array(size - 1); // mismatch
+    const psiIm = new Float32Array(size - 1);
     const expK = new Float32Array(2 * size);
     const sRe = new Float32Array(N);
     const sIm = new Float32Array(N);
@@ -359,20 +344,18 @@ describe('quantum.js', () => {
 
     addPacket3D(
       psiRe, psiIm, coord, N,
-      0, 0, 0, // center
+      0, 0, 0, // centre
       0.6, 0.6, 0.6, // widths
       0, 0, 0, // k
       1,
       gX, gY, gZ, pX, pY, pZ
     );
 
-    // find argmax index
     let maxV = -Infinity, maxI = -1;
     for (let i = 0; i < size; i++) {
       const v = psiRe[i] * psiRe[i] + psiIm[i] * psiIm[i];
       if (v > maxV) { maxV = v; maxI = i; }
     }
-    // decode x,y,z
     const x = maxI % N;
     const y = Math.floor(maxI / N) % N;
     const z = Math.floor(maxI / (N * N));
@@ -381,7 +364,7 @@ describe('quantum.js', () => {
     expect(centers).toContain(y);
     expect(centers).toContain(z);
 
-    // linearity: second add with scale=2 doubles amplitudes
+    // adding twice the original packet should leave three times the amplitude
     const psiRe2 = psiRe.slice();
     const psiIm2 = psiIm.slice();
     addPacket3D(
@@ -395,13 +378,11 @@ describe('quantum.js', () => {
     let ratioOK = true;
     for (let i = 0; i < size; i++) {
       if (psiRe[i] !== 0 || psiIm[i] !== 0) {
-        // expect the increment to be double
+        // compare the increment with the original packet
         const dRe = psiRe2[i] - psiRe[i];
         const dIm = psiIm2[i] - psiIm[i];
         const r = Math.hypot(dRe, dIm);
         const base = Math.hypot(psiRe[i], psiIm[i]);
-        // because first packet + second packet => total amplitude is base + 2*base at center, but
-        // comparing increment to base is approximately 2 when phases are same (k=0).
         if (base > 0) {
           const factor = r / base;
           if (Math.abs(factor - 2) > 1e-6) { ratioOK = false; break; }
@@ -455,7 +436,6 @@ describe('quantum.js', () => {
     const norm = calculateNorm(psiRe, psiIm, cellVol);
     expect(Math.abs(norm - 1)).toBeLessThan(1e-6);
 
-    // zero state
     const zRe = new Float32Array(size);
     const zIm = new Float32Array(size);
     renormalize(zRe, zIm, cellVol);
@@ -607,7 +587,7 @@ describe('quantum.js', () => {
       gX, gY, gZ, pX, pY, pZ
     );
 
-    // pick two adjacent x cells around the center (x=3 -> -0.5, x=4 -> 0.5)
+    // cells 3 and 4 straddle the centre at x = ±0.5
     const y = 3, z = 3;
     const x1 = 3, x2 = 4;
     const id1 = lin(x1, y, z, N);
@@ -624,7 +604,7 @@ describe('quantum.js', () => {
 
   it('createAbsorbingBoundary increases monotonically from interior to face along +x', () => {
     const N = 8;
-    const cap = createAbsorbingBoundary(N, 0.25); // nAbs=2
+    const cap = createAbsorbingBoundary(N, 0.25); // two cells per face
     const y = Math.floor(N / 2);
     const z = Math.floor(N / 2);
     const values = [];
@@ -632,7 +612,6 @@ describe('quantum.js', () => {
       values.push(cap[lin(x, y, z, N)]);
     }
     for (let i = 0; i < values.length - 1; i++) {
-      // allow tiny float slack
       expect(values[i + 1] + 1e-12).toBeGreaterThanOrEqual(values[i]);
     }
   });

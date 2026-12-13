@@ -23,7 +23,7 @@ function ValueInput({ name, value, min, max, step, digits, onChange, scale = 1 }
   const [draft, setDraft] = useState(null);
   function bounded(text) {
     const clamped = Math.max(min, Math.min(max, Number(text) / scale));
-    // Keep the typed readout and its range slider on the same increments.
+    // typed values use the slider's step, measured from its lower bound
     if (step === 'any') return clamped;
     const snapped = min + Math.round((clamped - min) / step) * step;
     return Number(snapped.toFixed(8));
@@ -231,7 +231,7 @@ export default function Controls({
   const dx = L / N;
   const activeCap = absorbing && absorbFrac * N > 0.5 && absorbStrength > 0;
   const packetWidths = widths ?? [sigma, sigma, sigma];
-  // Analytical preparations can lie between the usual width increments.
+  // an exact preparation can fall between slider ticks
   const widthStep = v => Math.abs(v * 20 - Math.round(v * 20)) < 1e-8 ? 0.05 : 'any';
   const risky = packetWidths.some((s, i) => Math.abs([k0x, k0y, k0z][i]) + 3 / (2*s) >= Math.PI / dx);
   return (

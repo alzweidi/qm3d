@@ -1,5 +1,4 @@
-// Worker messages contain structured clones. Compare the wall parameters,
-// not object identities, before carrying the calibrated stop time forward.
+// workers clone objects. compare wall parameters by value before reusing the stop time.
 export function resumeMetadata(snapshot, patch) {
   const { initialPeak, remaining, model, time, dt } = snapshot;
   if (snapshot.wave !== 'beam') return { initialPeak };
@@ -16,8 +15,7 @@ export function resumeMetadata(snapshot, patch) {
   return { initialPeak, beamChanged, remaining: keepStop ? Math.max(0, remaining - Math.round(steps)) : 0 };
 }
 
-// Store the actual complex field. Reversing an absorbing evolution would
-// amplify numerical noise and cannot recover probability that has escaped.
+// store the complex wave. reversing absorption amplifies noise and can't recover lost probability.
 export function createHistory(bytes = 48 * 1024 ** 2) {
   let frames = [], cursor = -1, owner, lastCapture;
   const view = () => ({
@@ -58,8 +56,7 @@ export function createHistory(bytes = 48 * 1024 ** 2) {
   return { capture, restore, clear };
 }
 
-// Limit backlog after dropped frames or a hidden tab. Never stretch the
-// integrator's time step to keep up with wall time.
+// cap the backlog after a stall or hidden tab so the integrator can keep Δt fixed
 export function createPacer(rate, dt) {
   let previous, credit = 0;
   return now => {

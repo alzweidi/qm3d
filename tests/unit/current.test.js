@@ -96,7 +96,7 @@ describe('probability current streamlines', () => {
       let checked = 0, reversed = 0;
       for (let i = 0; i < 3*count; i += 6) {
         const x = positions[i], y = positions[i+1];
-        // Restrict the test to the central vortex in this periodic lattice.
+        // isolate the central vortex in the periodic lattice
         if (Math.hypot(x, y) >= L/4) continue;
         const cross = x * positions[i+4] - y * positions[i+3];
         if (sign * cross <= 0 || positions[i+5] !== positions[i+2]) reversed++;
@@ -119,7 +119,7 @@ describe('probability current streamlines', () => {
     expect(count).toBeGreaterThan(100);
     const xs = positions.filter((_, i) => i % 3 === 0);
     expect(xs.reduce((a, b) => a + b, 0) / xs.length).toBeCloseTo(1, 1);
-    // The first seed is away from the y faces, so its full 12 segments fit.
+    // the first seed has room for all 12 segments before either y face
     const taper = tapers.slice(0, 12*2);
     expect(taper[0]).toBe(0);
     expect(taper.at(-1)).toBe(0);

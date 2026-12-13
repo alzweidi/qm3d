@@ -1,4 +1,4 @@
-//! Same hard-slit calculation as the browser, without the WebAssembly bridge.
+//! native run of the browser's hard-slit calculation
 use qm3d::aperture::calculate;
 fn main() {
     let half = std::env::args().any(|x| x == "--half");

@@ -1,7 +1,5 @@
 // npm run engine:build && node scripts/check-slit-transfer.mjs
-// Exercise the complete 3D preparation, mask, evolution and screen measurement.
-// The separated reference uses the same line solve, with independent geometry
-// and indexing. For an alternative discretisation run check-walls.py.
+// the full and separated grids share a line solver. check-walls.py uses sine modes.
 import { readFileSync } from 'node:fs';
 import { instantiateEngine } from '../src/engine/wasm.js';
 import { installEngine } from '../src/engine/periodic.js';
@@ -36,4 +34,15 @@ for (const openings of apertures) {
   console.log({openings,t,beyond,probability,errors});
   if (t !== 1.75 || screen !== 3.625 || inside !== 0 || (openings === 'closed' && beyond !== 0) ||
       !Object.values(errors).every(x=>x<1e-12)) throw new Error('slit transfer outside tolerance');
+}
+
+// check-walls.py reproduces these probabilities by diagonalising each segment
+const cases = JSON.parse(readFileSync(new URL('./slit-reference.json', import.meta.url), 'utf8'));
+for (const { n, steps, half, compact } of cases) {
+  const result = runGrid(wasm, { n, half, openings:'both' });
+  console.log({ n, steps, beyond:result.beyond, expected:compact });
+  const tolerance = n === 256 ? 1e-10 : 1e-11;
+  if (result.steps !== steps || result.solid !== 0 || !(Math.abs(result.beyond - compact) < tolerance)) {
+    throw new Error('slit refinement disagrees with independent sine diagonalisation');
+  }
 }

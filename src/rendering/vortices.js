@@ -1,8 +1,8 @@
 import * as THREE from 'three';
 import { createCoreLines } from './cores.js';
 
-// A screen-facing capsule per connected pair of zeros. Its radius is a
-// drawing convention. Only its centreline is a measured property of ψ.
+// each pair of connected zeros sets the centreline of a screen-facing capsule.
+// its radius is for display only.
 const vertexShader = `
   attribute vec3 start;
   attribute vec3 end;
@@ -39,7 +39,7 @@ const fragmentShader = `
     float aa = clamp(0.5 * fwidth(d), 0.02, 0.75);
     float coverage = 1.0 - smoothstep(1.0 - aa, 1.0 + aa, d);
     if (coverage < 0.02) discard;
-    // A curved depth profile lets adjacent end caps meet without seams.
+    // a curved depth profile hides seams between end caps
     gl_FragDepth = gl_FragCoord.z - 0.000004 * sqrt(max(0.0, 1.0 - d*d));
     vec3 colour = mix(vec3(0.25, 0.67, 0.64), vec3(0.97, 1.0, 0.63), nearSide);
     gl_FragColor = vec4(colour * (0.1 + 1.6 * nearSide * nearSide + 0.22 * (1.0 - d*d)), coverage);

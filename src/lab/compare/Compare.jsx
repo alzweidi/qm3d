@@ -14,8 +14,7 @@ function Pair({ snapshot, alternate, apply, options, setOptions, reset, select, 
   useEffect(() => { applyRef.current = apply; }, [apply]);
   const [frame, setFrame] = useState(null);
   const [playing, setPlaying] = useState(false);
-  // Preserve both worker states and clocks across tabs. A continuous run
-  // pauses when hidden. At most the already submitted batch can finish.
+  // pause both clocks while hidden. the current batch can still finish.
   if (!active && playing) setPlaying(false);
   const [batch, setBatch] = useState(2);
   const [index, setIndex] = useState(snapshot.N / 2);
@@ -62,8 +61,7 @@ function Pair({ snapshot, alternate, apply, options, setOptions, reset, select, 
   }, [options]);
   useEffect(() => {
     if (!active || !playing || !ready) return;
-    // Back pressure. Issue the next request only after painting the last
-    // reply so the worker never queues an unbounded stream of FFTs.
+    // wait for the last frame before queuing more FFTs
     const timer = setTimeout(() => workerRef.current?.postMessage({ options, steps: batch }), 35);
     return () => clearTimeout(timer);
   }, [active, playing, ready, frame, batch, options]);
@@ -137,8 +135,7 @@ function Pair({ snapshot, alternate, apply, options, setOptions, reset, select, 
   </div>;
 }
 
-// Selecting the same family used to run a second copy with all the same
-// parameters and no indication the two charts were identical.
+// label identical controls when both charts use the same potential
 export function comparisonTarget(model, other) {
   if (model.id !== other.id) return { alternate: other, caption: name(other) };
   if (model.hardWall) return {

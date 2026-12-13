@@ -1,5 +1,5 @@
-//! Numerical kernels shared by native validation and browser workers.
-//! Only owned buffers cross the ABI. Foreign offsets are never dereferenced.
+//! numerical kernels for native checks and browser workers
+//! only buffers owned by this module may cross the ABI
 
 use std::cell::RefCell;
 

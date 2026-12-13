@@ -1,9 +1,9 @@
 import { fft3d } from '../../physics/fft.js';
 
-// exp(-i α A) = J₀(α) I + 2 Σ (-i)ⁿ Jₙ(α) Tₙ(A), spectrum(A) ⊂ [-1,1].
-// Cap α at 4 so that the Bessel series converges with little cancellation.
-// Degree 26 gives an operator-norm truncation bound below 4e-20 per piece
-// in exact arithmetic. See README.md for the bound and its limitations.
+// exp(−i α A) = J₀(α) I + 2 Σ (−i)ⁿ Jₙ(α) Tₙ(A) for spectrum(A) ⊂ [−1,1].
+// keeping α ≤ 4 limits cancellation in the Bessel series. at degree 26 the
+// operator norm of the truncation error is below 4e−20 per piece in exact
+// arithmetic. see README.md for the bound.
 const degree = 26;
 
 function coefficients(alpha) {
@@ -19,9 +19,8 @@ function coefficients(alpha) {
   });
 }
 
-// Apply T without splitting or exponentiating it. The only shared operation
-// with the periodic time stepper is the transform. Hard apertures use the
-// compact Hamiltonian itself, never its time-dependent Cayley factors.
+// apply T directly. the periodic solver shares only the transform with
+// the stepper. hard apertures use the compact Hamiltonian without Cayley factors.
 function fourierKinetic(n,L,mass) {
   const re = new Float64Array(n), im = re.slice();
   const k = re.map((_,i) => (2*Math.PI*Math.min(i,n-i)/L)**2 / (2*mass));
@@ -55,7 +54,7 @@ export function chebyshev(snapshot,solver,interval,checkpoints) {
       max = Math.max(max,v);
     }
   }
-  // A compact directional eigenvalue is d/(1−d/12), 0 ≤ d ≤ 4.
+  // each compact directional eigenvalue is d/(1−d/12) for 0 ≤ d ≤ 4
   const compact = model.hardWall && model.id === 'doubleSlit';
   const maxKinetic = 3*(compact ? 6 : Math.PI**2)/(2*mass*(L/N)**2);
   const radius = (maxKinetic + (max-min))/2, centre = min + radius;
@@ -89,7 +88,7 @@ export function chebyshev(snapshot,solver,interval,checkpoints) {
       kinetic(current,next);
       const a = (n===1 ? 1 : 2)/radius;
       const weight = (n&2 ? -1 : 1)*coefficientsByDegree[n];
-      // T₁ = A, then Tₙ = 2 A Tₙ₋₁ − Tₙ₋₂. Accumulate (-i)ⁿ Tₙ.
+      // accumulate (−i)ⁿ Tₙ with T₁ = A and Tₙ = 2 A Tₙ₋₁ − Tₙ₋₂
       for (let j=0; j<size; j++) {
         const x = next.real[j] = a*(next.real[j]+shift[j]*current.real[j])-previous.real[j];
         const y = next.imaginary[j] = a*(next.imaginary[j]+shift[j]*current.imaginary[j])-previous.imaginary[j];

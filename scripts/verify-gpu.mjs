@@ -1,5 +1,5 @@
-// Run with node scripts/verify-gpu.mjs [--allow-256]. Full Chromium gets
-// an isolated temporary profile. No software adapter or CPU fallback counts.
+// node scripts/verify-gpu.mjs [--allow-256]
+// use a fresh Chromium profile and require a hardware adapter
 import { chromium, expect } from '@playwright/test';
 import { createServer } from 'vite';
 
@@ -77,9 +77,8 @@ try {
   expect(cpuError).toBeLessThan(limit);
   expect(relativeChange).toBeLessThan(0);
 
-  // Verify the opt-in at every large grid, then compare all complex
-  // amplitudes of a non-separable 3d field. A phase or index error that
-  // leaves the central density slice unchanged must still be detected.
+  // compare every complex amplitude. a phase error can leave the central
+  // density slice unchanged.
   await button('simulator').click();
   await page.getByLabel('potential model').selectOption('gaussian');
   await openCompute();
@@ -100,9 +99,8 @@ try {
     expect(Math.abs(relativeChange)).toBeLessThan(limit);
   }
 
-  // At fixed physical time a harmonic centre follows the classical orbit
-  // for any initial packet in the unbounded trap. Our launch is a little
-  // under five widths from one periodic face. Leave room for its tails.
+  // the packet centre follows the classical orbit in an unbounded trap.
+  // allow for the tail at the nearest periodic face, just under five widths away.
   await button('simulator').click();
   await page.getByLabel('grid n').selectOption('32');
   await page.getByLabel('potential model').selectOption('harmonic');
@@ -125,9 +123,8 @@ try {
     }
   }
 
-  // Independent field with a negative near-Nyquist frequency in x, positive
-  // y frequency and nonzero constant V. The exact state has a known phase.
-  // Also compare the entire returned slice for a spatially varying 128³ job.
+  // use a negative x frequency near Nyquist and a positive y frequency.
+  // constant V gives a known phase. the 128³ barrier checks the whole slice.
   const checks = await page.evaluate(async large => {
     function runJob(job, backend) {
       return new Promise((resolve, reject) => {
@@ -178,8 +175,8 @@ try {
       difference += (gpu.slice[i] - cpu.slice[i]) ** 2;
       norm += cpu.slice[i] ** 2;
     }
-    // Linear time dependence integrates exactly by midpoint quadrature.
-    // Start at a nonzero time, checking the sign and both half-kicks.
+    // the midpoint rule is exact for a linear drive. start at t ≠ 0
+    // to check the time origin, sign and both half-kicks.
     const slope = 127;
     const driven = await runJob({
       source:'live', N, L, mass, dtScale, steps, time:0.32, real, imaginary, verify:true,

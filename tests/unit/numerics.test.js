@@ -111,7 +111,7 @@ describe('propagation accuracy', () => {
     expect(evolved.peak).toBeLessThanOrEqual(1e-6);
     expect(evolved.time).toBe(s.dt);
     expect(() => adaptive(s,{maxAttempts:1})).toThrow(/under-resolved/);
-    // The fine reference resolves all eight periods within one interval.
+    // 256 substeps give 32 samples per period over all eight cycles
     const h = s.dt/256;
     const fine = createEvolution(createCoordinateArray(s.N,s.L),s.L,{model:s.model,dt:h});
     for (let i = 0; i < 256; i++) fine.step(s.real,s.imaginary,i*h);
@@ -246,7 +246,7 @@ describe('reference grids and observables', () => {
     }
     expect(convergence({...s,mass:3},{steps:1}).preparation).toBe('transferred');
     expect(convergence({...s,absorbing:true,absorbStrength:4,absorbFrac:0.15},{steps:1}).continuumEnergy).toBeNull();
-    // A fine-grid absorber invalidates the closed-trap reference too.
+    // absorption on the finer grid also rules out the closed-trap reference
     expect(convergence({...s,absorbing:true,absorbStrength:4,absorbFrac:0.02},{steps:1}).continuumEnergy).toBeNull();
   });
 
@@ -281,8 +281,8 @@ describe('reference grids and observables', () => {
     expect(run.trials[0].accepted).toBe(false);
     expect(run.trials[0].uneven).toBeGreaterThan(0.24);
     expect(run.suspect).toBe(true);
-    // A uniform potential commutes with the Laplacian. The mode is
-    // stationary and the drive integrates to zero over exactly 24 cycles.
+    // the uniform potential commutes with the Laplacian
+    // the mode is stationary and the drive integrates to zero over 24 cycles
     expect(run.real).toEqualCloseTo(s.real,8);
     expect(run.imaginary).toEqualCloseTo(s.imaginary,8);
   });

@@ -10,8 +10,7 @@ import { probePotential } from './probe.js';
 const checkpoints = 16;
 const max = (rows,fn) => Math.max(...rows.map(fn));
 
-// Keep only scalar measurements at checkpoints. The state buffers and
-// scratch space have fixed size independent of the requested duration.
+// store only scalar measurements at checkpoints so longer runs need no extra wave buffers
 export function longRun(snapshot,{runSteps=128, unsplit=true}={},report=()=>{}) {
   const {N,L,mass,time,dt,model} = snapshot;
   if (!Number.isInteger(N) || N<4 || N>64 || (N&(N-1)) || !Number.isInteger(runSteps)
@@ -83,8 +82,8 @@ export function longRun(snapshot,{runSteps=128, unsplit=true}={},report=()=>{}) 
         progress(polynomial.info.degree,`unsplit reference · step ${step}`);
       }
     } else if (reference) {
-      // Uniform V commutes with T. A single full-interval phase on the
-      // Fourier or sine modes avoids the accumulated roundoff of a run.
+      // uniform V commutes with T. one phase per Fourier or sine mode avoids
+      // accumulating rounding errors across steps.
       reference.real.set(snapshot.real);
       reference.imaginary.set(snapshot.imaginary);
       createEvolution(coord,L,{...config,order:2,dt:elapsed}).step(reference.real,reference.imaginary,time);
@@ -105,16 +104,15 @@ export function longRun(snapshot,{runSteps=128, unsplit=true}={},report=()=>{}) 
     }
     if (unequal) {
       row.uneven = difference(fine,staggered)/norm;
-      // Second-order accumulated coefficients are 1, 1/4 and 1/2
-      // for full, half and unequal paths. Expect uneven ≈ gap/3.
+      // the full, half and uneven paths have second-order coefficients
+      // 1, 1/4 and 1/2, giving uneven ≈ gap/3
       row.suspect = row.uneven > Math.max(1e-11,4*row.gap/3);
     }
     if (![row.gap,row.aligned,row.splitError,row.fineError,row.alignedError,row.continuumGap,row.uneven]
       .every(x => x == null || Number.isFinite(x))) throw new RangeError('non-finite wave difference in long run');
     records.push(row);
   }
-  // Only the nominal full-step path is reversed. An absorber has no
-  // stable inverse. A small round trip tests reversibility alone.
+  // reverse just the full steps to check reversibility. absorption has no stable inverse.
   let recovery = null;
   if (reverse) {
     const backward = createEvolution(coord,L,{...config,dt:-dt});
@@ -130,7 +128,7 @@ export function longRun(snapshot,{runSteps=128, unsplit=true}={},report=()=>{}) 
   const diagnostics = {};
   for (const name of names) {
     const values = records.map(r => r[name]);
-    // Absorption allows decay but never an increase between checks.
+    // with absorption, probability may fall but can't grow between checks
     diagnostics[name] = {
       probabilityDrift:reverse ? max(values,v => Math.abs(v.probability-initial.probability)/initial.probability) : null,
       probabilityGain:Math.max(0,...values.map((v,i) =>

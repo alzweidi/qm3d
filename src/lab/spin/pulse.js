@@ -4,8 +4,8 @@ import { fft1d } from '../../physics/fft.js';
 import { propagator } from '../wave.js';
 import { precess, spinPair } from './models.js';
 
-// Measurement is conditional on the preparation, survival and the chosen
-// output. Never construct a normalised wave from a vanishing projection.
+// condition on preparation, survival and the selected output.
+// a vanishing projection has no normalised state.
 export const floor = 1e-12;
 const clamp = p => Math.min(1, Math.max(0, p));
 
@@ -19,8 +19,8 @@ export function spinInput(settings) {
   return { up: a*a + b*b, down: c*c + d*d, re: a*c + b*d, im: b*c - a*d, pure: true, selected: 1 };
 }
 
-// Select an outcome for A, leaving the conditional 2 × 2 state of B.
-// Contract the full mixed density matrix, including its noise population.
+// select an outcome for A and contract the full mixed matrix, including noise,
+// to get the conditional 2 × 2 state of B
 export function pairInput(settings, sign) {
   const { matrix } = spinPair(settings);
   const [a, b] = basis(settings.alpha, sign);
@@ -39,11 +39,10 @@ export function pairInput(settings, sign) {
   };
 }
 
-// Fourier transform only z. Count weight shifted to or past Nyquist, plus
-// the ambiguous original Nyquist bin. Include both signs independently.
+// transform z alone. count weight reaching or crossing Nyquist for each sign,
+// including the ambiguous original Nyquist bin.
 function atLimit({ N, real, imaginary, model }, shift) {
-  // For hard boundaries inspect the spectrum of the zero-extended orbital
-  // rather than introducing a periodic seam between the two outer faces.
+  // extend hard-wall orbitals by zero to avoid a false periodic seam
   const size = model?.hardWall ? 2*N : N;
   const delta = shift * size / N;
   const a = new Float64Array(size), b = new Float64Array(size);
@@ -80,8 +79,8 @@ function kick({ N, L, real, imaginary }, shift) {
   return out;
 }
 
-// Integrate the branch Gram matrix per z cell. Its off-diagonal entries
-// retain interference when a later spin projection erases path labels.
+// integrate the Gram matrix in each z cell. its off-diagonal terms give
+// the interference when spin projection erases the path labels.
 function layers(N, dv, a, b) {
   const out = [];
   let i = 0;
@@ -99,8 +98,8 @@ function layers(N, dv, a, b) {
   return out;
 }
 
-// U = exp(i q z σz) is exact for a zero-duration gradient with impulse q.
-// Subsequent scalar propagation acts identically on both spin components.
+// for an instantaneous gradient with impulse q, U = exp(i q z σz).
+// both components then evolve under the same scalar Hamiltonian.
 export function pulse(snapshot, { shift, steps }, progress) {
   const { N, L, real, imaginary } = snapshot;
   const dx = L / N, dv = dx ** 3;
@@ -162,9 +161,8 @@ export function analyse(result, spin, angle) {
   };
 }
 
-// A coherent orbital can return to the scalar solver. A general mixed
-// postselection cannot. With q = 0 the branches coincide, and a z
-// measurement selects one branch even for mixed input.
+// the scalar solver needs a pure orbital. q = 0 makes both branches identical.
+// a z measurement selects one branch even for mixed input.
 export function project(result, spin, angle, sign) {
   const data = analyse(result, spin, angle);
   if (!data || (sign === 1 ? data.plus : data.minus) <= floor) throw new Error('negligible outcome probability');

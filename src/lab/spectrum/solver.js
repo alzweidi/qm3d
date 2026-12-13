@@ -3,8 +3,8 @@ import { createCoordinateArray, createKSpaceArrays, renormalize } from '../../ph
 import { createEvolution } from '../../physics/evolution.js';
 import { createObservables } from '../../physics/observables.js';
 
-// Compare by energy rank and keep all multiplicities. A quantum number
-// >= count has at least count lower neighbours along its own axis.
+// count repeated levels separately. any quantum number ≥ count already has
+// at least count lower neighbours on its own axis.
 function harmonicLevels(model, count) {
   if (model.id !== 'harmonic') return [];
   const { omegaX = 1, omegaY = 1, omegaZ = 1 } = model.params ?? {};
@@ -16,8 +16,7 @@ function harmonicLevels(model, count) {
   return energies.sort((a,b) => a-b).slice(0,count);
 }
 
-// A small algebraic residual alone cannot detect poor spatial resolution
-// or the influence of the periodic box on an unbounded trap.
+// a small residual can still hide a coarse grid or a trap that feels the periodic boundary
 function assessGrid(states, { N, L, model }) {
   const levels = harmonicLevels(model,states.length);
   const measure = createObservables(N,L);
@@ -45,8 +44,7 @@ function scale(x, a) {
   for (let i = 0; i < x.length; i++) x[i] *= a;
 }
 
-// Use Euclidean coordinates internally. All cells have the same volume,
-// so transforming to physical wave amplitudes only needs a final rescale.
+// all cells have equal volume, so use Euclidean norms and rescale once at the end
 function append(basis, x) {
   const initial = Math.sqrt(dot(x, x));
   for (let pass = 0; pass < 2; pass++) {
@@ -58,8 +56,8 @@ function append(basis, x) {
   basis.push(x);
 }
 
-// Cyclic Jacobi rotations on the small symmetric Ritz matrix. Store
-// eigenvectors by column and sort the lowest energies first.
+// cyclic Jacobi rotations on the symmetric Ritz matrix. columns hold
+// eigenvectors in order of increasing energy.
 function diagonalise(A) {
   const n = A.length;
   const columns = A.map((_, i) => {
@@ -112,8 +110,8 @@ function operators({ N, L, model, mass }) {
   let j = 0;
   for (const z of kx2) for (const y of kx2) for (const x of kx2) T[j++] = (x+y+z)/(2*mass);
 
-  // Both operators preserve real vectors. Pack two independent vectors
-  // into one complex FFT pair. Only the real-space V term belongs to H.
+  // both operators preserve real vectors, so one complex FFT pair handles two
+  // vectors. only the real-space V term contributes potential energy to H.
   const line = new Float64Array(N), imag = new Float64Array(N), pad = new Float64Array(N**3);
   function fourier(vectors, multiplier) {
     for (let i = 0; i < vectors.length; i += 2) {
@@ -151,8 +149,8 @@ function operators({ N, L, model, mass }) {
 }
 
 function initialBlock(N, count, constant, mask) {
-  // A deterministic perturbation breaks parity restrictions in asymmetric
-  // fields and permits repeated eigenvalues in the same symmetry sector.
+  // a repeatable perturbation breaks parity restrictions in asymmetric fields
+  // and allows repeated eigenvalues in the same symmetry sector
   let seed = 127;
   const basis = [];
   for (let i = 0; i < count; i++) {
@@ -176,9 +174,8 @@ function initialBlock(N, count, constant, mask) {
   return basis;
 }
 
-// LOBPCG with an orthogonalised trial basis [X, W, P]. Compute H X
-// afresh at every step so the stopping criterion measures the full
-// residual, including when the selected levels are almost degenerate.
+// LOBPCG with orthogonalised trial basis [X, W, P]. recompute H X each step
+// to measure the full residual even for nearly degenerate levels.
 export function solveSpectrum(options, onProgress = () => {}) {
   const { N, L, count = 4, tolerance = 1e-5, maxIterations = 100 } = options;
   if (!Number.isInteger(count) || count < 1 || count > 7) throw new RangeError('choose one to seven states');

@@ -8,9 +8,8 @@ const primary = ['free', 'barrier', 'box', 'sphere', 'harmonic', 'doubleSlit'];
 const labels = { free: 'free', barrier: 'barrier', box: 'box', sphere: 'sphere', custom: 'formula' };
 const sharp = new Set(['barrier', 'step', 'doubleSlit', 'doubleBarrier', 'box', 'sphere']);
 
-// Sample the same cell centres and V as the propagator. The cut contains
-// the model's principal axis, except for rings (equator) and slits (look
-// across the two openings, with the wall normal going into the page).
+// sample V on the solver grid. cut along the main axis, through the equator
+// of a ring, or across both slits with the wall facing us.
 export function potentialCut(model, coord, mass, time) {
   const { id, params, centre } = model;
   const field = id === 'custom' ? compilePotential(model.source)
@@ -29,7 +28,7 @@ export function potentialCut(model, coord, mass, time) {
     const active = id === 'harmonic'
       ? [params.omegaX, params.omegaY, params.omegaZ].map(Boolean)
       : ['x', 'y', 'z'].map(axis => new RegExp('\\b[' + axis + 'r]\\b').test(model.source));
-    // A field confined to z would look constant on an xy slice.
+    // an xy slice would hide any variation along z
     if (active[2] && !active[0]) {
       across = 2;
       depth = 1;
@@ -57,8 +56,7 @@ export function potentialCut(model, coord, mass, time) {
   return { rows, min, max, near: nearest(depth), axes: 'xyz'[across] + 'xyz'[depth] };
 }
 
-// The quartic tails can be hundreds of times higher than the central
-// barrier. Frame both minima using a smaller patch of the same grid.
+// crop to both minima so the quartic tails don't dwarf the barrier
 function detail(cut, model, coord, mass) {
   const { id, params, centre } = model;
   if (id !== 'doubleWell' && id !== 'ring') return cut;
@@ -90,8 +88,7 @@ function wireframe(model, coord, mass, time) {
   const y = v => max === min ? 14 : +(25 - 22 * (v - min) / (max - min)).toFixed(2);
   const sampled = new Set(Array.from({ length: 9 }, (_, i) => Math.round(i * (n - 1) / 8)));
   sampled.add(near);
-  // Include both faces of an arbitrarily positioned wall even if the
-  // regular wireframe rows would all pass outside the solid material.
+  // include both faces even when the wall falls between wireframe rows
   if (model.id === 'doubleSlit') {
     const faces = rows.flatMap((row, i) => row.some(Boolean) ? [i] : []);
     if (faces.length) {

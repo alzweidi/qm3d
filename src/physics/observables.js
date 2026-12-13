@@ -1,15 +1,13 @@
 import { fft3d } from './fft.js';
 
-// Centre before squaring. Subtracting <p>² from <p²> loses precision for
-// narrow spectra such as a nearly pure plane wave.
+// centre before squaring. ⟨p²⟩ − ⟨p⟩² loses precision near a pure plane wave.
 function moments(marginals, coordinates, total, nyquist = 0) {
   const mean = [], sigma = [];
   for (const weights of marginals) {
     let sum = 0;
     for (let i = 0; i < weights.length; i++) sum += weights[i] * coordinates[i];
     const centre = sum / total;
-    // Split the ambiguous Nyquist bin equally between the two signs.
-    // Its signed mean vanishes but its full k² still contributes to energy.
+    // split Nyquist equally between signs. the mean vanishes but k² still counts.
     let variance = weights[weights.length / 2] * nyquist ** 2;
     for (let i = 0; i < weights.length; i++) variance += weights[i] * (coordinates[i] - centre) ** 2;
     mean.push(centre);
@@ -18,12 +16,8 @@ function moments(marginals, coordinates, total, nyquist = 0) {
   return { mean, sigma };
 }
 
-/**
- * Measure a cell-centred wave in units with ħ = 1. Only the integrated
- * probability is unconditional. Expectations refer to the surviving wave,
- * with position measured in the fixed box and V the real scalar potential.
- * The FFT workspace is private so a measurement never modifies the state.
- */
+// ħ = 1. only total probability is unconditional. averages use the surviving
+// wave, positions in the fixed box and real V. private FFT buffers leave ψ intact.
 export function createObservables(N, L) {
   if (!Number.isInteger(N) || N < 2 || (N & (N - 1))) throw new RangeError('N must be a power of two >= 2');
   if (!Number.isFinite(L) || L <= 0) throw new RangeError('L must be finite and positive');
@@ -42,8 +36,7 @@ export function createObservables(N, L) {
   const lineRe = new Float64Array(N), lineIm = new Float64Array(N);
   const marginals = [new Float64Array(N), new Float64Array(N), new Float64Array(N)];
 
-  // Each representation has its own total weight, so the overall scaling of
-  // the unnormalised forward FFT cancels from all momentum-space averages.
+  // each average uses its own total weight so the forward FFT scale cancels
   function project(a, b, V, spectral) {
     const [mx, my, mz] = marginals;
     mx.fill(0);
@@ -59,7 +52,7 @@ export function createObservables(N, L) {
           mx[x] += weight;
           row += weight;
           if (V) weightedV += weight * V[i];
-          // Count a mode near two or three Nyquist faces exactly once.
+          // count each mode once even where Nyquist faces meet
           if (spectral && (edgeRow || nearLimit[x])) edge += weight;
         }
         my[y] += row;

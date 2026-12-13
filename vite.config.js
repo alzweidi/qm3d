@@ -3,7 +3,6 @@ import { defineConfig } from 'vite'
 import react from '@vitejs/plugin-react'
 import tailwindcss from '@tailwindcss/vite'
 
-// https://vitejs.dev/config/
 export default defineConfig({
   plugins: [react(), tailwindcss()],
   build: {
@@ -25,13 +24,16 @@ export default defineConfig({
     include: ['tests/**/*.test.{js,jsx}'],
     coverage: {
       provider: 'v8',
-      reporter: ['text', 'html', 'lcov'],
-      include: ['src/physics/**/*.js'],
+      reporter: ['text-summary', 'html', 'lcov', 'json-summary'],
+      include: ['src/**/*.{js,jsx}'],
+      reportOnFailure: true,
       thresholds: {
-        lines: 100,
-        functions: 100,
-        branches: 100,
-        statements: 100
+        lines: 80,
+        functions: 76,
+        branches: 75,
+        statements: 81,
+        'src/physics/**/*.js': { 100: true },
+        'src/lab/**/*.worker.js': { lines: 100 }
       }
     }
   }

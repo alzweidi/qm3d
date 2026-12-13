@@ -1,9 +1,11 @@
-"""Independent 3d slit benchmark using NumPy only. Run python3 scripts/check-walls.py.
+"""independent 3d slit benchmark. run python3 scripts/check-walls.py [--ci].
 
-The incoming wave, absorber and wall are separable between (x,y) and z.
-Propagate z once and xy as an array of complex lines. Diagonalise each
-connected segment in its sine basis rather than solving tridiagonal systems.
+the incident wave, absorber and wall separate into xy and z. diagonalising
+each segment in its sine basis gives a separate check on the line solver.
 """
+import json
+from pathlib import Path
+import sys
 import numpy as np
 
 
@@ -35,7 +37,7 @@ def run(n, steps, compact, closed=False, *, length=16, strength=8):
     z = np.exp(-0.25*(x/1.2)**2)
     xy /= np.sqrt(np.sum(abs(xy)**2))
     z /= np.sqrt(np.sum(z*z))
-    # Keep the physical layer thickness fixed when moving the box faces.
+    # moving the box faces leaves the absorber 3.84 units thick
     edge = np.exp(-0.5*strength*dt*np.maximum(0, 1-(length/2-abs(x))/3.84)**4)
     cap = edge[:,None]*edge
     half = line(n, dx, dt/2, compact)
@@ -74,12 +76,18 @@ def run(n, steps, compact, closed=False, *, length=16, strength=8):
 
 
 if __name__ == '__main__':
-    np.testing.assert_allclose(run(64, 224, True), 0.2956827917548014, atol=1e-11, rtol=0)
+    if sys.argv[1:] not in ([], ['--ci']):
+        sys.exit('usage: python3 scripts/check-walls.py [--ci]')
     np.testing.assert_equal(run(64, 224, True, True), 0)
-    # Vary the absorber and box independently at fixed cell width and time step.
+    # vary the absorber and box independently at fixed Δx and Δt
     for length, strength in [(16, 0), (16, 4), (16, 16), (24, 8), (32, 8), (32, 0)]:
         run(4*length, 224, True, length=length, strength=strength)
-    run(64, 224, False)
-    for grid, intervals in [(64, 448), (128, 896), (128, 1792), (256, 3584)]:
-        for compact in (True, False):
-            run(grid, intervals, compact)
+    # transmitted probabilities for the two discretisations in usage/validation.md
+    cases = json.loads(Path(__file__).with_name('slit-reference.json').read_text())
+    for case in cases:
+        grid, intervals = case['n'], case['steps']
+        if '--ci' in sys.argv and grid > 128:
+            continue
+        np.testing.assert_allclose(run(grid, intervals, True), case['compact'],
+                                   atol=1e-11 if grid <= 128 else 1e-10, rtol=0)
+        np.testing.assert_allclose(run(grid, intervals, False), case['sine'], atol=1e-10, rtol=0)

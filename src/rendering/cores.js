@@ -1,13 +1,12 @@
-// Count signed crossings of the positive real axis by a complex line segment.
-// The half-open convention counts a crossing at a vertex only once.
+// count signed crossings of the positive real axis. half-open segments count each vertex once.
 function crossing(ar, ai, br, bi) {
   if (ai <= 0 && bi > 0 && ar*bi > ai*br) return 1;
   if (bi <= 0 && ai > 0 && ar*bi < ai*br) return -1;
   return 0;
 }
 
-// Project the eight corners onto a constant and three independent slopes.
-// Squared error lies in the remaining four (mixed) Walsh coefficients.
+// fit a constant and three slopes to the corners. the other four Walsh
+// coefficients give the squared error.
 function slopes(field, i, n, stride, out) {
   const j = i + stride;
   const a = field[i], b = field[i+1], c = field[i+n], d = field[i+n+1];
@@ -22,9 +21,8 @@ function slopes(field, i, n, stride, out) {
     (a+b-c-d-e-f+g+h)**2 + (a-b-c+d-e+f+g-h)**2;
 }
 
-// A nodal sheet can give spurious winding when the phase flips by π.
-// Both singular values of the local complex gradient must rise above the
-// nonlinearity of the cell. Check positive definiteness of J Jᵀ − εI.
+// a π phase jump across a nodal sheet can mimic winding. check that J Jᵀ − εI
+// is positive definite so both gradient directions clear the local fit error.
 function resolved(real, imaginary, i, n, stride, r, s) {
   const error = slopes(real, i, n, stride, r) + slopes(imaginary, i, n, stride, s);
   const rr = r[0]**2 + r[1]**2 + r[2]**2;
@@ -34,8 +32,8 @@ function resolved(real, imaginary, i, n, stride, r, s) {
   return rr > threshold && (rr - threshold)*(ss - threshold) > rs*rs;
 }
 
-// A resolved phase singularity pierces a face with winding ±1. Locate the
-// simultaneous real and imaginary zero of ψ = a + b·u + c·v + d·u·v.
+// for a face with winding ±1, find the common zero of the real and imaginary
+// parts of ψ = a + b·u + c·v + d·u·v
 function pierce(real, imag, i, du, dv, floor, hit) {
   const j = i + du, k = i + dv, l = j + dv;
   const ar = real[i], ai = imag[i], er = real[j], ei = imag[j];
@@ -48,19 +46,19 @@ function pierce(real, imag, i, du, dv, floor, hit) {
   if (signal < floor) return 0;
   const br = er - ar, bi = ei - ai, cr = fr - ar, ci = fi - ai;
   const dr = gr - fr - br, di = gi - fi - bi;
-  // Eliminate v using det(a + b·u, c + d·u) = 0. The derivative of this
-  // quadratic at a root is the Jacobian, whose sign is the winding.
+  // eliminate v via det(a + b·u, c + d·u) = 0. the derivative at a root
+  // is the Jacobian determinant, whose sign gives the winding.
   const A = br*di - bi*dr;
   const B = ar*di - ai*dr + br*ci - bi*cr;
   const C = ar*ci - ai*cr;
   const det2 = B*B - 4*A*C;
-  if (det2 <= 1e-8 * signal*signal) return 0; // Rank-deficient standing waves.
+  if (det2 <= 1e-8 * signal*signal) return 0; // rank-deficient standing waves
   const det = winding * Math.sqrt(det2);
   const u = B*det >= 0 ? -2*C/(B + det) : (det - B)/(2*A);
   const x = cr + dr*u, y = ci + di*u;
   const v = -((ar + br*u)*x + (ai + bi*u)*y) / (x*x + y*y);
-  // An edge zero leaves its phase jump ambiguous. Allow for Float32
-  // rounding of a rotated complex field near a poorly conditioned root.
+  // a zero on an edge has ambiguous phase. allow for Float32 rounding
+  // when rotating a field near a poorly conditioned root.
   const margin = 1e-4;
   if (!(u > margin && u < 1 - margin && v > margin && v < 1 - margin)) return 0;
   hit[0] = u;
@@ -68,9 +66,8 @@ function pierce(real, imag, i, du, dv, floor, hit) {
   return winding;
 }
 
-// Trace only singly quantised cores supported by the local sampling.
-// The line buffer uses world-space xyz pairs and update returns the active
-// vertex count. Cores terminate at the last sample inside the domain.
+// trace singly quantised cores up to the last sample. update returns the
+// active vertex count in a buffer of world-space xyz pairs.
 export function createCoreLines(n, L) {
   const dx = L / n, origin = (0.5 - n/2) * dx;
   const stride = n*n;
@@ -81,8 +78,7 @@ export function createCoreLines(n, L) {
   const start = new Float64Array(3), end = new Float64Array(3);
   const axes = [1, n, stride];
 
-  // Cells abut at shared grid samples. Both sides evaluate their shared
-  // face in identical order so adjacent segments have matching endpoints.
+  // evaluate each shared face in the same order so neighbouring endpoints agree
   function update(real, imaginary) {
     let peak = 0;
     for (let i = 0; i < signs.length; i++) {
@@ -91,15 +87,13 @@ export function createCoreLines(n, L) {
       peak = Math.max(peak, r*r + j*j);
     }
     if (!peak) return 0;
-    // Density grows quadratically with distance from a simple zero.
-    // Scale the signal floor with the square of the sampling interval.
+    // density near a simple zero grows as distance², so scale the threshold with Δx²
     const floor = Math.max(1e-12, peak / (2 * n*n));
     let offset = 0;
     for (let z = 0; z < n - 1; z++) {
       for (let y = 0; y < n - 1; y++) {
         for (let x = 0; x < n - 1; x++) {
           const i = x + n*y + stride*z, j = i + stride;
-          // Both components must change sign in the cell.
           const a = signs[i], b = signs[i+1], c = signs[i+n], d = signs[i+n+1];
           const e = signs[j], f = signs[j+1], g = signs[j+n], h = signs[j+n+1];
           if ((a & b & c & d & e & f & g & h) || (a | b | c | d | e | f | g | h) !== 3) continue;
@@ -119,7 +113,7 @@ export function createCoreLines(n, L) {
               else to++;
             }
           }
-          // Multiple cores within one cell cannot be paired reliably.
+          // multiple cores in one cell leave the pairing ambiguous
           if (from !== 1 || to !== 1) continue;
           positions[offset++] = origin + (x + start[0]) * dx;
           positions[offset++] = origin + (y + start[1]) * dx;

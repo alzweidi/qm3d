@@ -1,8 +1,7 @@
 import { fft1d } from '../physics/fft.js';
 
-// Dirichlet sections use the native cell centres, with exactly zero
-// amplitude at the box faces and on every excluded cell face. Keep the
-// probe in solver precision. The shader evaluates the same interpolation.
+// use native cell centres and zero amplitude at every Dirichlet face, including
+// blocked cells. the probe matches the shader interpolation at solver precision.
 export function createWallSection(n) {
   let real, imaginary, depth, axis, bars, mask;
   const index = new Int32Array(3), fraction = new Float64Array(3);
@@ -26,8 +25,8 @@ export function createWallSection(n) {
       if (distance <= 0) return { real: 0, imaginary: 0, density: 0 };
       amplitude *= Math.min(1, 2*distance);
     }
-    // Average only the available neighbours before applying the ramp.
-    // The last half-cell must reach zero at the face, not one centre later.
+    // average available neighbours before tapering. the last half-cell
+    // must reach zero at the face.
     const base = index[0] + n * (index[1] + n * index[2]);
     let weight = 0, a = 0, b = 0, density = 0;
     for (let k = 0; k < 8; k++) {
@@ -61,8 +60,8 @@ export function createWallSection(n) {
   return { sample, update };
 }
 
-// Restrict the periodic complex wave to a plane before upsampling it. Both
-// grids are cell-centred, with coordinates measured in fractions of the box.
+// restrict the wave to a plane before upsampling. both grids use cell
+// centres measured in fractions of the box.
 export function createSectionSampler(n, size = 256) {
   if (![n, size].every(m => Number.isInteger(m) && m >= 2 && !(m & (m - 1))) || size < n) {
     throw new RangeError('Expected power-of-two grids with size >= n');
@@ -75,9 +74,8 @@ export function createSectionSampler(n, size = 256) {
   const half = n / 2;
   const mode = i => i < half ? i : i - n;
 
-  // Compensate for the shift of the first cell centre and the larger
-  // inverse FFT divisor. Split the ambiguous Nyquist bin equally between
-  // ±n/2 so it interpolates as a cosine relative to the first sample.
+  // correct for the first cell centre and the inverse FFT divisor. split
+  // Nyquist equally between ±n/2 to interpolate a cosine about the first sample.
   const shiftRe = new Float64Array(n), shiftIm = new Float64Array(n);
   for (let i = 0; i < n; i++) {
     const angle = Math.PI * mode(i) * (1 / size - 1 / n);
@@ -102,22 +100,20 @@ export function createSectionSampler(n, size = 256) {
       outRe[j] = re[i] * shiftRe[i] - im[i] * shiftIm[i];
       outIm[j] = re[i] * shiftIm[i] + im[i] * shiftRe[i];
     }
-    // The positive bin gets the same half-amplitude with the opposite
-    // shift angle. The source coefficient itself can be complex.
+    // the positive bin takes the opposite shift with the same half-amplitude,
+    // even for complex coefficients
     outRe[half] = re[half] * shiftRe[half] + im[half] * shiftIm[half];
     outIm[half] = im[half] * shiftRe[half] - re[half] * shiftIm[half];
     fft1d(outRe, outIm, true);
-    // A real kernel cannot create a missing component. Avoid a spurious
-    // phase from roundoff near nodes of a real or purely imaginary wave.
+    // keep a missing component exactly zero to avoid false phase near nodes
     for (let i = 0; i < size; i++) {
       real[start + stride * i] = hasReal ? outRe[i] : 0;
       imaginary[start + stride * i] = hasImaginary ? outIm[i] : 0;
     }
   }
 
-  // A single forward FFT gives the weights for all lines along one axis.
-  // The two half-weight Nyquist terms add to cos(πnt), so the resulting
-  // interpolation weights are real on both the slice and the probe.
+  // one forward FFT gives the weights for every line on this axis. the Nyquist
+  // halves sum to cos(πnt), keeping the slice and probe weights real.
   function weights(position) {
     const t = (position + 0.5) % 1 - 0.5 / n;
     for (let i = 0; i < n; i++) {
@@ -138,7 +134,7 @@ export function createSectionSampler(n, size = 256) {
     dstIm[target] = b;
   }
 
-  // The unsliced axes stay in x, y, z order. The first runs along a row.
+  // keep the remaining axes in xyz order, the first along each row
   const strides = { x: [1, n, n*n], y: [n, 1, n*n], z: [n*n, 1, n] };
   function update(real3d, imaginary3d, axis, section) {
     const [depth, du, dv] = strides[axis];
@@ -156,8 +152,8 @@ export function createSectionSampler(n, size = 256) {
     for (let u = 0; u < size; u++) expandLine(u, size);
   }
 
-  // Probe the native plane with the same periodic interpolation, independently
-  // of texture resolution. The last projection can overwrite its first input.
+  // probe the native plane independently of texture resolution.
+  // the last projection can overwrite its first input.
   function sample(u, v) {
     weights(u);
     for (let j = 0; j < n; j++) project(planeRe, planeIm, j * n, 1, outRe, outIm, j);

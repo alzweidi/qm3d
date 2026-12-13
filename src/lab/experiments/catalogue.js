@@ -213,7 +213,7 @@ export function readRecipe(hash) {
         return { id, values: safe };
       }
     } catch {
-      // A malformed URL must never inject data into a model or 3d state.
+      // ignore malformed links before they reach the model
     }
   }
   return { ...fallback, error: 'this experiment link is invalid. showing the default double slit.' };

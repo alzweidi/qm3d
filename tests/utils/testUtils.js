@@ -1,17 +1,11 @@
-// Shared test utilities to reduce duplication across unit tests
-// Keep helpers here so SonarQube doesn't flag duplicate blocks in tests
 import { fft1d, fft1d_p, makeFFTPlan, fft3d } from '../../src/physics/fft.js';
 
-/**
- * Linear index for 3D -> 1D mapping used in physics arrays
- */
+// x varies fastest in the solver arrays
 export function lin(x, y, z, N) {
   return x + N * (y + N * z);
 }
 
-/**
- * RMS relative error between two complex arrays (re, im pairs)
- */
+// measure the error relative to the second wave
 export function rmsRelativeErrorComplex(aRe, aIm, bRe, bIm) {
   let num = 0;
   let den = 0;
@@ -27,9 +21,7 @@ export function rmsRelativeErrorComplex(aRe, aIm, bRe, bIm) {
   return Math.sqrt(num / Math.max(den, 1e-30));
 }
 
-/**
- * Fill real/imag arrays with random values in [-1, 1].
- */
+// sample each component independently in [−1, 1)
 export function fillRandomPair(re, im) {
   const n = re.length;
   for (let i = 0; i < n; i++) {
@@ -39,10 +31,6 @@ export function fillRandomPair(re, im) {
   return [re, im];
 }
 
-/**
- * Expect planned FFT equals canonical FFT for forward or inverse case.
- * direction: 'forward' | 'inverse'
- */
 export function expectFft1dPlanEquivalence(N, direction = 'forward') {
   const reA = new Float32Array(N);
   const imA = new Float32Array(N);
@@ -57,7 +45,7 @@ export function expectFft1dPlanEquivalence(N, direction = 'forward') {
     fft1d(reA, imA, false);
     fft1d_p(reB, imB, false, plan);
   } else {
-    // prepare with a forward first, then compare inverse paths
+    // give both inverses the same spectrum
     fft1d(reA, imA, false);
     fft1d(reB, imB, false);
     fft1d(reA, imA, true);
@@ -71,9 +59,6 @@ export function expectFft1dPlanEquivalence(N, direction = 'forward') {
   }
 }
 
-/**
- * Compute rms error of a 3D FFT round-trip (forward then inverse).
- */
 export function compute3dRoundTripError(N) {
   const sz = N * N * N;
   const re = new Float32Array(sz);
@@ -88,9 +73,6 @@ export function compute3dRoundTripError(N) {
   return rmsRelativeErrorComplex(re, im, r0, i0);
 }
 
-/**
- * Allocate packet scratch arrays used by addPacket3D in multiple tests.
- */
 export function allocPacketScratch(N) {
   return {
     gX: new Float32Array(N),
@@ -102,10 +84,6 @@ export function allocPacketScratch(N) {
   };
 }
 
-/**
- * Create a standard simulation state for time-stepping tests.
- * Returns all the arrays and parameters needed for timeStep.
- */
 export function createSimState(N, L) {
   const dx = L / N;
   const cellVol = dx * dx * dx;

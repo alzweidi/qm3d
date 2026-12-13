@@ -1,9 +1,9 @@
 import { compilePotential } from '../../physics/expression.js';
 import { createCoordinateArray } from '../../physics/quantum.js';
 
-// All dyadic grids can agree on a spatial alias. Check the formula at
-// off-lattice positions within every interior cube. This measures spatial
-// variation missed by linear interpolation, not a propagation error bound.
+// grids related by powers of two can share an alias. probe inside each cube
+// to measure variation missed by linear interpolation. this gives no bound
+// on propagation error.
 export function probePotential({ N, L, model, dt, time, real, imaginary }) {
   if (model.id !== 'custom') return null;
   const field = compilePotential(model.source);

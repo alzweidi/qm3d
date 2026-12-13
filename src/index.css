@@ -293,7 +293,7 @@ input[type=number]::-webkit-inner-spin-button, input[type=number]::-webkit-outer
   .wave-picker { gap: 4px; }
 }
 
-/* Hamiltonian, diagnostics and preparation controls */
+/* preparation, Hamiltonian and diagnostics */
 .grid-field select:disabled { color: var(--muted); cursor: default; }
 .physics-note { color: #a8abb1; line-height: 1.5; font-size: 12px; letter-spacing: -.005em; }
 .physics-note.caution { color: #ebbf85; }

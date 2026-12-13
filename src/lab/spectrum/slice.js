@@ -1,5 +1,4 @@
-// Sample a cell-centred periodic plane. Interpolate the signed amplitude
-// before assigning colours so opposite lobes actually meet at zero.
+// interpolate signed amplitudes before colouring so opposite lobes meet at zero
 export function drawSlice(rgba, size, N, values, axis, section) {
   const a = 'xyz'.indexOf(axis);
   const u = N**((a+1)%3), v = N**((a+2)%3);

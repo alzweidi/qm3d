@@ -1,84 +1,123 @@
 name: CI
 
-on: [push, pull_request, workflow_dispatch]
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
 
 permissions:
   contents: read
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  group: ${{ github.workflow }}-${{ github.ref }}-${{ github.event_name }}
   cancel-in-progress: true
 
 jobs:
   lint-test-build:
     runs-on: ubuntu-latest
+    timeout-minutes: 8
     steps:
-      - name: Checkout
-        uses: actions/checkout@v7
-
-      - name: Setup Node
+      - uses: actions/checkout@v7
+      - &node
         uses: actions/setup-node@v7
         with:
           node-version-file: .nvmrc
           cache: npm
-
-      - name: Prepare Rust for WebAssembly
+      - &wasm
+        name: prepare rust
         run: rustup target add wasm32-unknown-unknown
-
-      - name: Install
-        run: npm ci
-
-      - name: Validate native kernels
+      - &install
+        run: npm ci --prefer-offline
+      - name: check native kernels
         run: |
           cargo fmt --check --manifest-path engine/Cargo.toml
           cargo clippy --locked --all-targets --manifest-path engine/Cargo.toml -- -D warnings
-          npm run engine:test
-
-      - name: Lint
-        run: npm run lint
-
-      - name: Unit & Component Tests (Vitest with coverage)
-        run: npm run test:unit
-
-      - name: Upload Coverage
-        if: always()
-        uses: actions/upload-artifact@v7
+          rustup component add llvm-tools-preview
+          bash scripts/check-native.sh
+      - run: npm run lint
+      - run: npm run build
+      - name: unit and component tests
+        run: npm run test:unit -- --maxWorkers=2 --testTimeout=30000
+      - uses: actions/upload-artifact@v7
+        if: ${{ !cancelled() && hashFiles('coverage/coverage-summary.json') != '' }}
         with:
           name: coverage
-          path: coverage
-
-      - name: Build
-        run: npm run build
+          path: |
+            coverage
+            engine/target/coverage/html
+          retention-days: 7
 
   e2e:
-    needs: lint-test-build
     runs-on: ubuntu-latest
-    if: github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch'
+    timeout-minutes: 11
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
     steps:
-      - name: Checkout
-        uses: actions/checkout@v7
-
-      - name: Setup Node
-        uses: actions/setup-node@v7
+      - uses: actions/checkout@v7
+      - *node
+      - *wasm
+      - *install
+      - run: npm run build
+      - run: npx playwright install --with-deps --only-shell chromium
+      - name: test the production build
+        run: npm run test:e2e -- --shard=${{ matrix.shard }}/${{ strategy.job-total }}
+      - uses: actions/upload-artifact@v7
+        if: ${{ !cancelled() }}
         with:
-          node-version-file: .nvmrc
-          cache: npm
-
-      - name: Prepare Rust for WebAssembly
-        run: rustup target add wasm32-unknown-unknown
-
-      - name: Install
-        run: npm ci
-
-      - name: Install Chromium
-        run: npx playwright install --with-deps chromium
-
-      - name: Run Playwright E2E
-        run: npm run test:e2e -- --reporter=line,html
-
-      - name: Upload Playwright Report
-        if: always()
-        uses: actions/upload-artifact@v7
-        with:
-          name: playwright-report
+          name: playwright-${{ matrix.shard }}
           path: playwright-report
+          retention-days: 7
+
+  numerics:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    env:
+      OPENBLAS_NUM_THREADS: 1
+      PYTHONWARNINGS: error
+    steps:
+      - uses: actions/checkout@v7
+      - *node
+      - *wasm
+      - run: npm run engine:build
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - run: 'python3 -m pip install --only-binary=:all: numpy==2.5.2'
+      - name: replay the chain amplitudes in numpy
+        run: node scripts/check-chain.mjs
+      - name: compare the sine and compact wall solutions
+        run: python3 scripts/check-walls.py ${{ github.event_name != 'workflow_dispatch' && '--ci' || '' }}
+      - name: compare the full 3d wave with the separated slit solution
+        run: node scripts/check-slit-transfer.mjs
+      - name: check both integrator orders against unsplit evolution
+        run: |
+          node scripts/check-long-run.mjs --ci --wasm > oscillator-wasm.json
+          node scripts/check-long-run.mjs --ci > oscillator-js.json
+      - uses: actions/upload-artifact@v7
+        with:
+          name: oscillator
+          path: oscillator-*.json
+          retention-days: 7
+
+  long-run:
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        backend: [js, wasm]
+    steps:
+      - uses: actions/checkout@v7
+      - *node
+      - *wasm
+      - run: npm run engine:build
+      - name: run 8192 steps at both orders
+        run: node scripts/check-long-run.mjs ${{ matrix.backend == 'wasm' && '--wasm' || '' }} > oscillator.json
+      - uses: actions/upload-artifact@v7
+        with:
+          name: oscillator-8192-${{ matrix.backend }}
+          path: oscillator.json
+          retention-days: 7

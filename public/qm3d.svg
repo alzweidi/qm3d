@@ -1,7 +1,7 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 40 40">
   <title>qm3d</title>
   <rect width="40" height="40" rx="9" fill="#101113"/>
-  <!-- Wider spacing than the header mark keeps the loops distinct at 16px. -->
+  <!-- space the loops out so they stay distinct at 16px -->
   <g transform="rotate(-27 20 20)" fill="none" stroke="#dbfc70" stroke-width="2.25">
     <ellipse cx="10.4" cy="20" rx="7.2" ry="10.5"/>
     <ellipse cx="16.8" cy="20" rx="7.2" ry="13.3"/>

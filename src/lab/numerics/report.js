@@ -1,7 +1,7 @@
 import { waveChecksum } from '../detector/model.js';
 
-// Reports pair with the exact field saved from Notebook. Leave both large
-// output planes out of the JSON, but include their checksum for replay.
+// the notebook holds the input wave. keep a checksum of the output planes
+// in the report so a replay can verify them without duplicating the data.
 export function accuracyReport(snapshot,method,settings,result) {
   const { N, L, time, dt, wave, model, mass, absorbing, absorbFrac, absorbStrength, order } = snapshot;
   const { real, imaginary, ...data } = result;

@@ -104,7 +104,7 @@ describe('field rendering', () => {
     volume.update(real, imag);
     const step = Math.sqrt(1.5) * L / n;
     for (let i = 0; i < n; i++) {
-      // In the far corner the diagonal rays reach the top without lateral clipping.
+      // at the far corner the diagonal rays reach the top before they hit a side
       const index = (n - 1) + n * (n - 1 - i + n * (n - 1));
       const depth = DataUtils.fromHalfFloat(field.value.image.data[4 * index + 3]);
       expect(depth).toBeCloseTo(0.25 * step * (i + 0.5), 2);
@@ -135,7 +135,7 @@ describe('field rendering', () => {
     expect(texture.image.data[3]).toBe(0);
     volume.setDisplay({ ...options, mode: 'volume' });
     volume.update(real, imag, false);
-    // Enabling illumination populates the fourth channel once.
+    // switching on illumination should fill the fourth channel once
     expect(texture.image.data[3]).toBeGreaterThan(0);
     expect(texture.version).toBe(2);
     volume.update(real, imag, false);
@@ -246,8 +246,8 @@ describe('sampled slit wall', () => {
       volume.setWall(V, axis);
       const bars = blocks();
       expect(bars).toHaveLength(count);
-      // 32³ fields are displayed on a 64³ lattice. Each block must still
-      // start and end exactly on solver cell faces with no display offset.
+      // the 64³ display grid doubles each axis of the 32³ solver grid
+      // block edges should still coincide with solver cell faces
       const mask = new Uint8Array(n**3);
       for (const bar of bars) {
         const ranges = ['x', 'y', 'z'].map(d => {

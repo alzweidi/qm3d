@@ -37,7 +37,7 @@ function path(steps, point) {
   return 'M' + coords.join('L');
 }
 
-// Orthogonal projection, camera 20° above the xy plane and 55° from +x.
+// orthogonal projection from 20° above the xy plane and 55° from +x
 function project([x, y, z], radius = 119) {
   const horizontal = x * cos(0.96) + y * sin(0.96);
   return [

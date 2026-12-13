@@ -1,5 +1,4 @@
-// Impenetrable boundaries live between cell centres. Blocked cells are
-// excluded degrees of freedom, never a large potential or a sink.
+// hard faces fall between cell centres. blocked cells have no degrees of freedom.
 import { confinedStep } from '../engine/periodic.js';
 import { fft1d } from './fft.js';
 import { buildPotential } from './potentials.js';
@@ -14,9 +13,8 @@ export function wallMask(coord, model) {
   return mask;
 }
 
-// Prepare the same compactly supported incoming state for every aperture.
-// The half-cosine taper is fixed in physical coordinates under refinement.
-// This is a preparation, never a projection during evolution.
+// apply the same half-cosine taper once at launch for every opening.
+// keep its physical width fixed under refinement.
 export function confineIncident(real, imaginary, coord, L, model) {
   const n = coord.length, q = 'xyz'.indexOf(model.params.axis);
   const edge = model.centre[q] - model.params.width / 2;
@@ -30,9 +28,8 @@ export function confineIncident(real, imaginary, coord, L, model) {
   renormalize(real, imaginary, (L / n) ** 3);
 }
 
-// An empty Dirichlet cube is separable. Odd reflection about both faces
-// gives an exactly diagonal kinetic energy on the doubled periodic line.
-// The last (alternating) sine mode is the doubled line's Nyquist mode.
+// odd reflection at both Dirichlet faces diagonalises each axis on a doubled
+// periodic line. the alternating sine mode lands at Nyquist.
 function boxAxis(n, L, mass, dt, axis) {
   const size = 2*n, stride = n ** axis;
   const x = new Float64Array(size), y = new Float64Array(size);
@@ -76,10 +73,10 @@ function boxAxis(n, L, mass, dt, axis) {
   };
 }
 
-// D = tridiag(-1, 2, -1) with odd ghost values at both end faces.
-// T = (I - D/12)^-1 D / (2 m dx²) on each connected line segment.
-// Factor I + (-1/12 + i h/(4 m dx²)) D once per segment length.
-// h = 0 yields the Hamiltonian action for energy measurements.
+// use D = tridiag(−1, 2, −1) with odd ghost values at both faces.
+// each segment has T = (I − D/12)⁻¹ D / (2 m dx²).
+// factor I + (−1/12 + i h/(4 m dx²)) D once per segment length.
+// h = 0 gives the Hamiltonian action for energy measurements.
 function factors(length, a) {
   const r = new Float64Array(length), t = new Float64Array(length);
   const u = new Float64Array(length), v = new Float64Array(length);
@@ -159,7 +156,7 @@ export function hardEvolution(coord, L, model, mass, dt, width, strength) {
   const q = box ? 0 : 'xyz'.indexOf(model.params.axis);
   const axes = [0, 1, 2].map(i => box ? boxAxis(n, L, mass, dt, i)
     : slitAxis(n, dx, mass, i === 0 ? dt/2 : dt, (q+i)%3, mask));
-  // The direction along an aperture commutes with both other kinetic terms.
+  // the kinetic term along the slit commutes with the other two
   const stages = box ? axes : [axes[0], axes[1], axes[0], axes[2]];
   function damp(real, imag) {
     for (let i = 0; i < cap.length; i++) {
@@ -181,8 +178,7 @@ export function hardEvolution(coord, L, model, mass, dt, width, strength) {
     const norm = calculateNorm(real, imag, 1);
     return axes.reduce((sum, apply) => sum + apply(real, imag, true), 0) / norm;
   }
-  // The Chebyshev recurrence needs many applications to complex states.
-  // Both output buffers are scratch storage, distinct from the inputs.
+  // the Chebyshev recurrence reuses both output buffers. keep them separate from the inputs.
   function complexAction(real, imaginary, re, im) {
     re.fill(0);
     im.fill(0);
@@ -194,9 +190,8 @@ export function hardEvolution(coord, L, model, mass, dt, width, strength) {
     complexAction(real, new Float64Array(real.length), re, new Float64Array(real.length));
     return re;
   }
-  // Recover face flux from the semidiscrete continuity equation along
-  // each connected segment. j_right − j_left = −2 dx Im(ψ* T_axis ψ).
-  // Hard faces have exactly zero flux. Average adjacent faces for display.
+  // recover flux per segment from j_right − j_left = −2 dx Im(ψ* T_axis ψ).
+  // hard faces have zero flux. average adjacent faces for display.
   let scratch;
   function current(real, imag, jx, jy, jz) {
     scratch ??= { re: new Float64Array(real.length), im: new Float64Array(real.length) };

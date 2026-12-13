@@ -1,11 +1,9 @@
-// Consistent body diagonal across all cubes. Adjacent cells share the
-// same face diagonal, so triangles on either side meet without cracks.
+// use the same body diagonal in every cube so neighbouring triangles meet on each face
 const tetrahedra = [
   [0,1,3,7], [0,3,2,7], [0,2,6,7], [0,6,4,7], [0,4,5,7], [0,5,1,7],
 ];
 
-// Include the physical faces half a cell beyond the outer samples. The
-// values there are linear interpolants across the periodic seam.
+// the box faces sit half a cell past the last samples. interpolate across the periodic seam.
 function paddedField(values, n) {
   const m = n+2;
   const a = new Float64Array(m**3);
@@ -50,8 +48,7 @@ export function nodalMesh(values, n) {
     return index;
   }
 
-  // Orient each normal towards positive ψ. Shared indices also let the
-  // renderer average facet normals when shading the surface.
+  // point normals towards positive ψ. shared indices let adjacent facets share the shading.
   function face(a,b,c,negative,positive) {
     if (a === b || a === c || b === c) return;
     let orientation = 0;
@@ -94,7 +91,7 @@ export function nodalMesh(values, n) {
         face(edge(tip,side[0]),edge(tip,side[1]),edge(tip,side[2]),a,b);
       }
     }
-    // Bound the preview memory for highly oscillatory unconverged states.
+    // unconverged states can generate too many triangles for the preview
     if (triangles.length > 3*240000) return null;
   }
   return { positions:new Float32Array(vertices), indices:new Uint32Array(triangles) };

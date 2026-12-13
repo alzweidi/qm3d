@@ -16,13 +16,13 @@ const vertexShader = `
   ${phaseRamp}
 
   void main() {
-    // Use the same reconstructed complex field and exposure as the volume.
+    // match the volume's reconstructed field and exposure
     vec3 uv = position / lengthScale + 0.5;
     vec3 wave = texture(field, uv - offset).rgb;
     vec3 colour = vec3(0.6, 0.85, 1.0);
     if (phaseEnabled && dot(wave.yz, wave.yz) > 1e-12) colour = phaseColour(atan(wave.z, wave.y) / 6.2831853 + 0.5);
     float alpha = taper * (1.0 - exp(-90.0 * exposure * wave.x));
-    // Reduce the contribution of lines behind dense foreground lobes.
+    // dim lines behind dense lobes
     vec3 view = normalize(cameraPosition - position);
     float depth = 0.0;
     for (int j = 0; j < 8; j++) {
@@ -47,8 +47,8 @@ const fragmentShader = `
   varying vec4 ink;
   varying float across;
   void main() {
-    // Approximate the integral of the strand over a pixel. A fixed width
-    // in pixels would make the same current fade in high-resolution exports.
+    // integrate the strand over a pixel. a fixed pixel width would make
+    // the current fade in high-resolution exports.
     vec2 slope = vec2(dFdx(across), dFdy(across));
     float spread = 1.0 + dot(slope, slope);
     float stroke = exp(-6.0 * across * across / spread) * inversesqrt(spread);
@@ -57,8 +57,7 @@ const fragmentShader = `
   }
 `;
 
-// The sampler duplicates interior points. Use each pair as the two sides
-// of a strip and give them one shared tangent to avoid gaps on tight turns.
+// paired interior points form the sides of a strip. share a tangent to avoid gaps on tight turns.
 function createStrips({ positions, tapers }) {
   const geometry = new THREE.BufferGeometry();
   const tangent = new Float32Array(positions.length);

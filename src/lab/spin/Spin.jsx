@@ -126,7 +126,7 @@ export default function Spin({ active: visible = true, snapshot, apply, navigate
     setActive('pulse');
   }
   function sendPhase() {
-    // Flux steps of 0.01 h/q and integer offset degrees fit 0.2° ticks.
+    // 0.2° ticks fit both 0.01 h/q flux steps and whole-degree offsets
     const ticks = Math.round(5 * (360 * loop.flux + loop.offset));
     const phase = (ticks - 1800 * Math.floor((ticks + 900)/1800)) / 5;
     navigate('detector', { separation: 4, phase, distinguishability: 0 });

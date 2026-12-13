@@ -1,6 +1,5 @@
-// Real, static scalar potentials in the solver's units. Distances use world
-// coordinates, so refining the lattice does not change the specified shape.
-// Local (q, u, v) is a cyclic permutation of centred (x, y, z) for axial models.
+// distances are in world units so refining the grid preserves the shape.
+// axial models cycle the centred (x, y, z) coordinates into (q, u, v).
 const slider = (key, label, min, max, step, value) => ({ key, label, min, max, step, value });
 const axis = (value = 'x') => ({ key: 'axis', label: 'axis', options: ['x', 'y', 'z'], value });
 const frequency = (key, label) => slider(key, label, 0, 3, 0.05, 1);
@@ -147,7 +146,7 @@ export const potentialModels = [
   },
 ];
 
-// Use the same function to draw the profile and sample the Hamiltonian.
+// the profile and the Hamiltonian use the same samples
 export function createPotentialFunction(id, params = {}, mass = 1, centre = [0, 0, 0]) {
   const model = potentialModels.find(candidate => candidate.id === id);
   if (!model) throw new RangeError('Unknown potential ' + id);
@@ -185,8 +184,7 @@ export function buildPotential(V, coord, id, params = {}, mass = 1, centre = [0,
   fillGrid(V, coord, coord.length, createPotentialFunction(id, params, mass, centre));
 }
 
-// Original preset API. The historical "plane barrier" changes the entire
-// positive half-space. The named barrier model above has finite thickness.
+// the old plane barrier fills the positive half-space. the barrier model above has finite width.
 export function presetFree(V) {
   V.fill(0);
 }

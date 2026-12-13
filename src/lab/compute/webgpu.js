@@ -2,9 +2,8 @@ import { createAbsorbingBoundary, createCoordinateArray } from '../../physics/qu
 import { referenceWave } from './reference.js';
 import { collector, solver, sourceWave, potentialField, validateJob } from './propagation.js';
 
-// One workgroup owns a complete FFT line. After the bit-reversed load,
-// each active lane owns a disjoint butterfly. The barriers are uniform.
-// Dispatch boundaries synchronise different axes across workgroups.
+// one workgroup per FFT line. after bit reversal each active lane owns a
+// separate butterfly. all lanes meet at each barrier, all groups between axes.
 export function shaderSource(n) {
   return `
 const n = ${n}u;
@@ -57,8 +56,8 @@ fn kick(@builtin(workgroup_id) group: vec3u, @builtin(local_invocation_index) x:
 `;
 }
 
-// Tabulate twiddles and exp(−ik² Δt/2m) once in double precision before
-// rounding to f32. The separable kinetic multiplier needs just O(n) storage.
+// tabulate twiddles and exp(−ik² Δt/2m) in double precision, then round to f32.
+// separating the axes keeps the table O(n).
 export function factors({ N, L, mass }, dt) {
   const data = new Float32Array(4 * N);
   for (let i = 0; i < N; i++) {
@@ -92,16 +91,15 @@ async function kernels(device, N, field) {
   return { layout, passes: kick ? [kick, ...transforms, kick] : transforms };
 }
 
-// Generate an FP64 midpoint potential in bounded slabs. Validate the start
-// and every endpoint as the live CPU simulator does, even though only the
-// midpoint contributes a kick. The same slab acts on both sides of the FFT.
+// sample the midpoint in FP64, one slab at a time. both half-steps use it.
+// check both endpoints too, as the CPU solver does.
 export function kickSampler(job, dt) {
   const { N, L, absorbStrength } = job;
   const { width, dynamic } = solver(job);
   const field = potentialField(job);
   if (!width && !field) return null;
   const coord = createCoordinateArray(N, L);
-  // Absorption is restricted to live jobs on the two simulator grids.
+  // only live waves on the two simulator grids can use absorption
   const cap = width ? createAbsorbingBoundary(N, width) : null;
   function sample(phase, start, time, first) {
     for (let j = 0; j < phase.length/2; j++) {
@@ -126,8 +124,8 @@ async function propagate(device, job, dt, progress, checking) {
   const chunk = Math.min(size, 1024 * 1024);
   const kick = kickSampler(job, dt);
   const hasKick = !!kick;
-  // Exact on this Fourier grid. No intermediate samples are requested.
-  // For free flight U(Δt)^m = U(m Δt), avoiding m−1 FP32 round trips.
+  // free flight has U(Δt)^m = U(m Δt). with no intermediate samples
+  // we can skip m−1 FP32 round trips.
   const cycles = hasKick ? steps : 1;
   const { layout, passes } = await kernels(device, N, hasKick);
   const storage = GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST;
@@ -174,12 +172,11 @@ async function propagate(device, job, dt, progress, checking) {
     pass.end();
     queue.submit([encoder.finish()]);
     await queue.onSubmittedWorkDone();
-    // Match the simulator's floating-point clock, including non-binary Δt.
+    // add each Δt separately to match the simulator's rounding
     for (let j = 0; j < steps / cycles; j++) time += dt;
     progress(hasKick ? i + 1 : steps);
   }
-  // All dispatches are complete. Retire the kick before allocating a
-  // second wave, then compare the FP32 result slab by slab during readback.
+  // free the kick before allocating the reference wave. compare one slab at a time.
   potential.destroy();
   table.destroy();
   let reference;

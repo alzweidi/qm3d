@@ -56,7 +56,7 @@ describe('propagation against exact solutions in units of ħ = 1', () => {
     for (const z of coord) for (const y of coord) for (const x of coord) {
       re[i++] = (mw/Math.PI)**0.75 * Math.exp(-0.5*mw*(x*x + y*y + z*z));
     }
-    // At t = 1 only the phase has changed, by −E₀t with E₀ = 3ω/2.
+    // at t = 1 only the phase changes, by −E₀t with E₀ = 3ω/2
     const targetRe = re.map(v => v * Math.cos(-1.5 * omega));
     const targetIm = re.map(v => v * Math.sin(-1.5 * omega));
     function error(steps) {
@@ -102,7 +102,7 @@ describe('propagation against exact solutions in units of ħ = 1', () => {
     expect(evolution.dynamic).toBe(true);
     const V = evolution.sample(t);
     expect(V.every(v => v === t*t)).toBe(true);
-    // A uniform state has zero kinetic energy. Both kicks must use V(t + dt/2).
+    // zero kinetic energy lets us check the two midpoint kicks in isolation
     re.fill(1);
     const end = evolution.step(re, im, t);
     const phase = -dt * (t + dt/2)**2;
@@ -116,7 +116,7 @@ describe('propagation against exact solutions in units of ħ = 1', () => {
     const n = 32, L = 14, mass = 1.6, duration = 0.5;
     const measure = createObservables(n, L);
     const model = { id: 'custom', source: '-(0.4 + 1.2*t)*x' };
-    // Ehrenfest equations d⟨p⟩/dt = 0.4 + 1.2 t, d⟨x⟩/dt = ⟨p⟩/m.
+    // by Ehrenfest, d⟨p⟩/dt = 0.4 + 1.2 t and d⟨x⟩/dt = ⟨p⟩/m
     const p = packet.k[0] + 0.4*duration + 0.6*duration**2;
     const x = packet.centre[0] + (packet.k[0]*duration + 0.2*duration**2 + 0.2*duration**3)/mass;
     function error(steps) {
@@ -195,8 +195,8 @@ describe('superposition, boundaries and validation', () => {
   });
 
   it('applies the predicted absorber decay and retains the loss when it is disabled', () => {
-    // L = 2π gives integer wave numbers. At dt = 4π each kinetic phase is
-    // a multiple of 2π, isolating the combined action of both damping kicks.
+    // with L = 2π and dt = 4π every kinetic phase is a multiple of 2π
+    // only the two damping kicks affect the wave
     const L = 2*Math.PI, dt = 4*Math.PI, strength = 0.25;
     const { coord, re, im, dv } = wave(8, L);
     re.fill(L**-1.5);

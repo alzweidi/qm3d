@@ -21,7 +21,7 @@ describe('two-path experiment', () => {
     const single = optics({ paths: 'left' });
     expect(coherent.marginal).toEqualCloseTo(coherent.marginal.slice().reverse(), 12);
     expect(shifted.marginal[64]).toBeLessThan(coherent.marginal[64] * 0.04);
-    // Averaging the two opposite phases cancels only the cross term.
+    // averaging opposite phases cancels only the interference term
     const mixture = coherent.marginal.map((x, i) => (x + shifted.marginal[i]) / 2);
     expect(mixture).toEqualCloseTo(single.marginal, 12);
     const forward = optics({ phase: Math.PI / 2 });

@@ -103,8 +103,7 @@ function Exposure({ detector, seed, efficiency, settings, replay, active }) {
   const [stream, setStream] = useState(false);
   const [rate, setRate] = useState(1200);
   const [showTheory, setShowTheory] = useState(false);
-  // Preserve the exposure on tab changes, but never resume a stream until
-  // the user explicitly starts it again.
+  // switching tabs keeps the exposure and pauses the stream until the user restarts it
   if (!active && stream) setStream(false);
   async function share() {
     setStream(false);
@@ -198,8 +197,7 @@ export default function Detector({ snapshot, detectorPlane, unitLength, setup, a
   const [pixels, setPixels] = useState(link?.resolution ?? 192);
   const [bin, setBin] = useState(1);
   const [seed, setSeed] = useState(String(link?.seed ?? 1947));
-  // The experiment uses 0.1 slit widths and 0.01π. Accept legacy links
-  // between these increments without snapping the slider to a different value.
+  // older links can fall between the current 0.1 slit width and 0.01π steps
   const spacingStep = Number.isInteger((link?.separation ?? 1) * 10) ? 0.1 : 0.05;
   const phaseStep = Math.round((link?.phase ?? 0) * 5) % 9 === 0 ? 1.8 : 0.2;
   function edit(setter) {
@@ -220,7 +218,7 @@ export default function Detector({ snapshot, detectorPlane, unitLength, setup, a
     ? positionScreen(snapshot, { axis, slice, resolution })
     : diffraction({ paths, resolution, separation, phase: phase * Math.PI / 180, distinguishability, decoherence }),
   [live, snapshot, axis, slice, resolution, paths, separation, phase, distinguishability, decoherence]);
-  // Changing the notebook's length unit only relabels the live cells.
+  // notebook units change the cell labels only
   const exposure = live ? ['snapshot', axis, slice, resolution, checksum] : settings;
   return <div className="lab-split det-lab">
     <Exposure key={JSON.stringify([exposure, seed, efficiency])} detector={detector} settings={settings}

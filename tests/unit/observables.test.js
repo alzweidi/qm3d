@@ -40,8 +40,8 @@ describe('wave observables', () => {
     const n = 16, L = 2*Math.PI;
     const measure = createObservables(n, L);
     const { real, imaginary } = sample(n, L, (x, y, z) => {
-      // The first mode has a large magnitude but each component is below
-      // 80% of Nyquist. The other mode meets the cutoff on all three axes.
+      // the first mode has a large magnitude, but each component is below 80% of Nyquist
+      // the second reaches the threshold on all three axes
       const a = 6*x + 6*y - 6*z;
       const b = -8*x - 7*y + 7*z;
       return [3*Math.cos(a) + 4*Math.cos(b), 3*Math.sin(a) + 4*Math.sin(b)];
@@ -94,7 +94,7 @@ describe('wave observables', () => {
     const measure = createObservables(n, L);
     const real = new Float32Array(n ** 3), imaginary = real.slice(), V = real.slice();
     expect(measure(real, imaginary, V)).toBeNull();
-    // A local absorber reduces the amplitude on the right by half.
+    // halve the amplitude on the right to mimic a local absorber
     const left = 2 + n * (3 + n*5), right = left + 3;
     real[left] = 2;
     imaginary[right] = 2;
@@ -109,8 +109,8 @@ describe('wave observables', () => {
     expect(remaining.potential).toBe(0);
     expect(remaining.position).toEqualCloseTo([-0.45, -0.25, 0.75], 12);
     expect(remaining.sigmaX).toEqualCloseTo([0.6, 0, 0], 12);
-    // A further uniform loss and global phase shift leave all conditional
-    // measurements unchanged, even at very small surviving probabilities.
+    // uniform loss and a global phase shift preserve conditional measurements
+    // even when very little probability remains
     const faded = measure(imaginary.map(a => -a * 2 ** -50), real.map(a => a * 2 ** -50), V);
     expect(faded.probability / remaining.probability).toBe(2 ** -100);
     expect({ ...faded, probability: remaining.probability }).toEqual(remaining);

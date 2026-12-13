@@ -8,7 +8,6 @@ describe('profiler algorithms', () => {
     const vs = estimateVsyncMs(dts);
     expect(vs).toBeGreaterThan(8);
     expect(vs).toBeLessThan(40);
-    // allow tolerance for robust-estimation method
     expect(vs).toBeGreaterThan(15.5);
     expect(vs).toBeLessThan(17.5);
   });
@@ -24,7 +23,7 @@ describe('profiler algorithms', () => {
     const dts = [8, 10, 16.7, 17, 40, 100];
     const edges = [0, 12, 16.7, 33.3, 1000];
     const counts = buildHistogram(dts, edges);
-    // [0-12), [12-16.7), [16.7-33.3), [33.3-1000)
+    // 16.7 lies on the left edge of the third bin
     expect(Array.from(counts)).toEqual([2, 0, 2, 2]);
   });
 });

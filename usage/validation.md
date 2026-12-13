@@ -113,4 +113,32 @@ doubling the box at strength 8 moves the observed probability by 0.096 percentag
 - **spin** uses an instantaneous gradient followed by scalar evolution of both branches. pair conditioning acts on the spin density matrix. the main simulator receives a pure orbital after selection. see [spin and measurement](../src/lab/spin/README.md).
 - **hardware** runs with `node scripts/verify-gpu.mjs --allow-256` on a supported adapter. the [hardware report](../src/lab/compute/README.md#hardware-validation) separates full-wave, single-plane and observable checks. at 256³ the relative complex-wave differences against a double-precision cpu calculation were 1.185 × 10⁻⁶ for an eight-step gaussian potential and 5.386 × 10⁻⁷ for a three-step driven field. a different harmonic run over 128 steps lost 3.50 × 10⁻⁵ of its initial probability without an absorber. the slit reference above uses numpy independently of webgpu.
 
-run `npm run engine:test`, `npm run test:unit`, `npm run test:e2e`, `npm run lint` and `npm run build` for the main checks. the coverage thresholds apply to the physics source files. coverage measures code execution and cannot establish physical accuracy.
+## repeat the ci checks
+
+each push and pull request runs the native tests, lint, a production build, unit and component tests, browser tests and numerical comparisons. the coverage report includes every javascript and jsx file in `src`. [vitest](../vite.config.js) requires 100% of lines, branches, statements and functions in the physics modules and 100% of lines in the worker entry points. the native report counts the rust test harness, including tests in the source files, with a 90% line threshold. neither report measures the accuracy of the solver.
+
+```sh
+rustup target add wasm32-unknown-unknown
+rustup component add llvm-tools-preview
+npm ci
+bash scripts/check-native.sh  # requires jq
+npm run lint
+npm run test:unit
+npm run build
+npx playwright install chromium
+CI=true npm run test:e2e -- --shard=1/4
+```
+
+repeat with 2/4, 3/4 and 4/4 for the other shards. the browser tests use the production build in ci. the three volume snapshots use one device pixel per css pixel. interaction tests draw at a quarter of that scale on each axis to reduce software rendering time. the physics grid stays the same. the webgpu test runs the shader on a software adapter and checks it against the exact free solution and a second cpu calculation. use the separate hardware check above to test a physical gpu.
+
+with python 3.12 and numpy 2.5.2 on the path, run the numerical checks after building the engine.
+
+```sh
+node scripts/check-chain.mjs
+python3 scripts/check-walls.py --ci
+node scripts/check-slit-transfer.mjs
+node scripts/check-long-run.mjs --ci --wasm
+node scripts/check-long-run.mjs --ci
+```
+
+the short oscillator runs use 256 steps for each order on each backend. **actions → ci → run workflow** also runs both 8192-step calculations and extends the numpy wall calculation through 256³. omit `--ci` for those runs locally. the [slit references](../scripts/slit-reference.json) give the expected transmitted probabilities for each grid and time step.

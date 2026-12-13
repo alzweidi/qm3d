@@ -1,13 +1,13 @@
-// Compute one axis of m j = Re(conj(ψ) (-i ∂ψ)). Streamlines use only
-// direction, so the positive factor 1/m cancels. The momentum operator
-// multiplies modes 0 … n/2-1, 0, -n/2+1 … -1 by 2πk/L.
+// compute one axis of m j = Re(conj(ψ) (−i ∂ψ)). only direction matters for
+// streamlines, so 1/m cancels. multiply by 2πk/L with k ordered as
+// 0 … n/2−1, 0, −n/2+1 … −1.
 export function createSpectralCurrent(n, L) {
   const re = new Float64Array(n), im = new Float64Array(n);
   const cos = new Float64Array(n), sin = new Float64Array(n);
   const scale = Math.PI / L;
 
-  // The forward FFT splits each group into frequencies 0, 2, 1, 3 mod 4.
-  // The inverse consumes that same order, saving both permutations.
+  // the forward FFT produces frequencies 0, 2, 1, 3 mod 4.
+  // the inverse reads that order directly, saving two permutations.
   const base = Math.log2(n) % 2 ? 2 : 4;
   for (let h = base; h < n; h *= 4) {
     for (let j = 0; j < h; j++) {
@@ -19,10 +19,9 @@ export function createSpectralCurrent(n, L) {
     }
   }
 
-  // Each last group has frequencies k + m·n/base, with k obtained by
-  // reversing the bits of its starting index. Fuse the last forward
-  // butterfly, momentum multiplier and first inverse butterfly into
-  // F† diag(2k/n) F. The diagonal accounts for the group's offset.
+  // the last group holds k + m·n/base, where k is its bit-reversed start
+  // index. F† diag(2k/n) F combines the final forward butterfly, momentum
+  // factor and first inverse butterfly. include the group offset in the diagonal.
   const diagonal = new Float64Array(n);
   for (let j = 0; j < n; j += base) {
     let bits = j, k = 0;
@@ -39,7 +38,7 @@ export function createSpectralCurrent(n, L) {
       im[j] = imaginary[offset + j*stride];
     }
 
-    // Radix-4 decimation in frequency.
+    // radix-4 decimation in frequency
     for (let h = n / 4; h >= base; h /= 4) {
       for (let p = 0; p < n; p += 4*h) {
         for (let j = 0; j < h; j++) {
@@ -60,8 +59,8 @@ export function createSpectralCurrent(n, L) {
       }
     }
 
-    // The two Nyquist signs give identical samples. Their mean derivative
-    // is zero. Undo the -n/2 coefficient in the first butterfly below.
+    // the Nyquist signs sample identically and their derivatives average
+    // to zero. remove the −n/2 term from the first butterfly.
     let nyRe = 0, nyIm = 0;
     for (let j = 0; j < base; j += 2) {
       nyRe += re[j] - re[j+1];
@@ -76,7 +75,7 @@ export function createSpectralCurrent(n, L) {
         im[j+1] = g*bi + ai;
       }
     } else {
-      // Circulant matrix with first row [g, 1-i, -1, 1+i].
+      // circulant matrix with first row [g, 1−i, −1, 1+i]
       for (let j = 0; j < n; j += 4) {
         const ar = re[j], ai = im[j], br = re[j+1], bi = im[j+1];
         const cr = re[j+2], ci = im[j+2], dr = re[j+3], di = im[j+3];
@@ -99,7 +98,7 @@ export function createSpectralCurrent(n, L) {
       im[j+1] -= nyIm;
     }
 
-    // Inverse radix-4 butterflies in reverse stage order.
+    // undo the radix-4 stages in reverse order
     for (let h = base; h < n; h *= 4) {
       for (let p = 0; p < n; p += 4*h) {
         for (let j = 0; j < h; j++) {

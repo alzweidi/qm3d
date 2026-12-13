@@ -1,7 +1,7 @@
 import { loadEngine } from './wasm.js';
 import { installEngine } from './periodic.js';
 
-// Choose the backend once per realm before any wave can advance.
+// choose the backend once per worker or page, before the first step
 let ready;
 export function bootEngine() {
   ready ??= loadEngine().then(installEngine).catch(error => {

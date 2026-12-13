@@ -126,7 +126,7 @@ describe('continuing the simulator wave', () => {
     model: { id: 'barrier', params: { axis: 'y', height: 6.5, width: 1.5 }, centre: [0, -1, 0] },
     absorbing: true, absorbFrac: 0.24, absorbStrength: 8,
   };
-  // Simulate selecting a larger free packet first, then returning to the paused wave.
+  // resuming a paused wave should ignore the larger grid chosen for a fresh packet
   const live = { ...runSettings(snapshot, 'live', 'free', 128, 0.01), steps: 3 };
 
   it.each(['cpu','gpu'])('preserves a saveable clock on %s, including rounding at the upper limit', backend => {

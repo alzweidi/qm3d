@@ -1,12 +1,5 @@
-// shader definitions for quantum wave visualisation
-// vertex and fragment shaders for point cloud rendering with phase colouring
-
 import * as THREE from "three";
 
-/**
- * vertex shader for quantum wave point cloud
- * handles amplitude-based sizing and position transformation
- */
 export const vertexShader = `
   attribute float aAmp;
   attribute float aPhase;
@@ -27,7 +20,7 @@ export const vertexShader = `
   }
 `;
 
-// Keep the two ends of the phase key identical. Values are in display RGB.
+// repeat the first display RGB colour at the phase wrap
 export const phaseStops = ['#6255df', '#e75a52', '#ff9a3a', '#ffe497', '#a6ffe9', '#0de0e5', '#0084e6', '#313eba', '#6255df'];
 
 export const phaseRamp = `
@@ -41,10 +34,6 @@ export const phaseRamp = `
   }
 `;
 
-/**
- * fragment shader for quantum wave point cloud
- * renders circular sprites with cyclic phase colouring
- */
 export const fragmentShader = `
   #ifdef GL_FRAGMENT_PRECISION_HIGH
   precision highp float;
@@ -71,9 +60,6 @@ export const fragmentShader = `
   }
 `;
 
-/**
- * shader uniforms configuration
- */
 export const shaderUniforms = {
   uSizeScale: { value: 120 },
   uShowPhase: { value: 1 },
@@ -85,9 +71,9 @@ export function setPhaseColouring(material, enabled) {
 }
 
 /**
- * create shader material for quantum wave visualisation
- * @param {number} maxPointSize - maximum point size supported by GPU
- * @param {boolean} showPhase - whether to show phase colouring
+ * maxPointSize is the device limit in pixels
+ * @param {number} maxPointSize
+ * @param {boolean} showPhase
  * @returns {THREE.ShaderMaterial} configured shader material
  */
 export function createQuantumShaderMaterial(maxPointSize = 64, showPhase = true) {

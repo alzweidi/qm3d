@@ -17,9 +17,9 @@ function state(N=4) {
 const distance = (a,b) => Math.sqrt(a.real.reduce((s,x,i) =>
   s + (x-b.real[i])**2 + (a.imaginary[i]-b.imaginary[i])**2,0));
 
-// Small, dense, independent Hamiltonian. Build the periodic kinetic
-// matrix by cosine sums, then directly sum the exponential's Taylor
-// series over short intervals. No FFT, splitting or Chebyshev recurrence.
+// build a small dense Hamiltonian from cosine sums
+// use a Taylor series over short intervals to check the solver independently
+// this avoids the FFT, splitting and Chebyshev recurrence
 function denseReference({N,L,mass,real,imaginary},time) {
   const grid = Array.from({length:N**3},(_,i)=>[i%N,Math.floor(i/N)%N,Math.floor(i/N**2)]);
   const H = grid.map((a,i)=>grid.map((b,j)=>{

@@ -29,7 +29,7 @@ function sample({ domain: [min, max], curves, yMax, peaks = [] }, count) {
   return { paths, top, primary: data[0] };
 }
 
-// Every thumbnail is a plot of its model under the default preparation.
+// plot each thumbnail from the default preparation
 const signatures = Object.fromEntries(ids.map(id => [
   id, sample(catalogue[id].evaluate(fieldsById[id]), 80).paths[0],
 ]));

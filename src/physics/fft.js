@@ -1,20 +1,17 @@
-// fft implementations for quantum wave simulation
-// complex number utilities and fast fourier transform functions
-
 /**
- * complex number multiplication
- * @param {number} ar - real part of first complex number
- * @param {number} ai - imaginary part of first complex number  
- * @param {number} br - real part of second complex number
- * @param {number} bi - imaginary part of second complex number
- * @returns {number[]} [real, imaginary] result
+ * (ar + i ai)(br + i bi) as a real and imaginary pair
+ * @param {number} ar
+ * @param {number} ai
+ * @param {number} br
+ * @param {number} bi
+ * @returns {[number, number]}
  */
 export const cMul = (ar, ai, br, bi) => [ar * br - ai * bi, ar * bi + ai * br];
 
 /**
- * complex exponential: e^(i*theta) = cos(theta) + i*sin(theta)
- * @param {number} theta - angle in radians
- * @returns {number[]} [cos(theta), sin(theta)]
+ * exp(iθ) with θ in radians
+ * @param {number} theta
+ * @returns {[number, number]}
  */
 export const cExp = (theta) => [Math.cos(theta), Math.sin(theta)];
 
@@ -102,10 +99,10 @@ function normalizeInverse(re, im) {
 }
 
 /**
- * 1D fast fourier transform using Cooley-Tukey algorithm
- * @param {Float32Array} re - real part array (modified in place)
- * @param {Float32Array} im - imaginary part array (modified in place)
- * @param {boolean} inverse - whether to perform inverse FFT
+ * in-place Cooley–Tukey transform. only the inverse divides by n.
+ * @param {Float32Array|Float64Array} re
+ * @param {Float32Array|Float64Array} im
+ * @param {boolean} [inverse=false]
  */
 export function fft1d(re, im, inverse = false) {
     ensureSameLength(re, im, 'fft1d');
@@ -118,14 +115,13 @@ export function fft1d(re, im, inverse = false) {
 }
 
 /**
- * create an fft plan for optimized repeated transforms
- * @param {number} n - size of transform (must be power of 2)
+ * reuse the swaps and twiddle factors for either direction at length n
+ * @param {number} n
  * @returns {Object} fft plan with precomputed values
  */
 export function makeFFTPlan(n) {
     ensurePowerOfTwo(n);
 
-    // precompute bit-reversal pairs
     const pairs = [];
     let j = 0;
     for (let i = 0; i < n; i++) {
@@ -138,7 +134,6 @@ export function makeFFTPlan(n) {
         j += m;
     }
 
-    // precompute twiddle factors for each stage
     const stages = [];
     for (let len = 2; len <= n; len <<= 1) {
         const angF = -2 * Math.PI / len;
@@ -157,11 +152,11 @@ export function makeFFTPlan(n) {
 }
 
 /**
- * planned 1d fft using precomputed plan for better performance
- * @param {Float32Array} re - real part array
- * @param {Float32Array} im - imaginary part array  
- * @param {boolean} inverse - whether to perform inverse fft
- * @param {Object} plan - precomputed fft plan
+ * fall back to fft1d if the plan has the wrong length
+ * @param {Float32Array|Float64Array} re
+ * @param {Float32Array|Float64Array} im
+ * @param {boolean} inverse
+ * @param {Object} plan
  */
 export function fft1d_p(re, im, inverse, plan) {
     ensureSameLength(re, im, 'fft1d_p');
@@ -171,7 +166,6 @@ export function fft1d_p(re, im, inverse, plan) {
         return;
     }
 
-    // apply bit-reversal using precomputed pairs
     for (const [a, b] of plan.pairs) {
         const tr = re[a], ti = im[a];
         re[a] = re[b];
@@ -180,7 +174,6 @@ export function fft1d_p(re, im, inverse, plan) {
         im[b] = ti;
     }
 
-    // apply stages using precomputed twiddle factors
     for (const st of plan.stages) {
         const wlen_r = inverse ? st.wlen_r_i : st.wlen_r_f;
         const wlen_i = inverse ? st.wlen_i_i : st.wlen_i_f;
@@ -206,7 +199,6 @@ export function fft1d_p(re, im, inverse, plan) {
         }
     }
 
-    // normalise for inverse transform
     if (inverse) {
         for (let i = 0; i < n; i++) {
             re[i] /= n;
@@ -215,15 +207,14 @@ export function fft1d_p(re, im, inverse, plan) {
     }
 }
 
-// Share precomputed twiddles and a single XZ plane across transforms of
-// the same size. The dominant workspace remains the wave itself.
+// transforms of the same size share twiddles and one xz plane
 const plans = new Map();
 
 function createLinePlan(n) {
   const reverse = new Uint32Array(n), cos = new Float64Array(n), sin = new Float64Array(n);
   for (let i = 1; i < n; i++) reverse[i] = (reverse[i >> 1] >> 1) | ((i & 1) * (n >> 1));
-  // An odd number of binary stages starts with radix 2, otherwise radix 4.
-  // Each remaining stage stores its three twiddles at h ... 4h-1.
+  // start with radix 2 for an odd number of binary stages, otherwise radix 4.
+  // later stages store their three twiddles at h … 4h−1.
   const base = Math.log2(n) % 2 ? 2 : 4;
   for (let h = base; h < n; h *= 4) {
     for (let j = 0; j < h; j++) {
@@ -239,8 +230,7 @@ function createLinePlan(n) {
 
 function transformLine(real, imaginary, offset, stride, scale, re, im, plan) {
   const { n, base, reverse, cos, sin } = plan;
-  // Gather the strided input in bit-reversed order and perform the
-  // first butterfly before storing anything in the caller's line buffers.
+  // combine the first butterfly with the bit-reversed load to save a pass over the line
   if (base === 2) {
     const half = stride * (n / 2);
     for (let j = 0; j < n; j += 2) {
@@ -269,8 +259,7 @@ function transformLine(real, imaginary, offset, stride, scale, re, im, plan) {
       im[j+3] = ui + vr;
     }
   }
-  // Each butterfly combines four length-h transforms. Bit reversal
-  // puts the frequency branches in the order 0, 2, 1, 3.
+  // bit reversal puts the four length-h transforms in the order 0, 2, 1, 3
   for (let h = base; h < n; h *= 4) {
     for (let p = 0; p < n; p += 4*h) {
       for (let j = 0; j < h; j++) {
@@ -300,18 +289,14 @@ function transformLine(real, imaginary, offset, stride, scale, re, im, plan) {
   }
 }
 
-/**
- * In-place cubic FFT with x fastest. Each line uses precisely N values
- * from its scratch buffers, even if the caller supplied extra capacity.
- * Pass Float64Array scratch for double-precision wave functions.
- */
+// in-place cubic FFT, x fastest. each scratch buffer needs at least N entries.
+// use Float64Array for a double-precision wave.
 export function fft3d(re, im, N, inverse, lineRe, lineIm) {
   ensurePowerOfTwo(N);
   ensureFft3dLengths(re, im, N, lineRe, lineIm);
   if (!plans.has(N)) plans.set(N, createLinePlan(N));
   const plan = plans.get(N);
-  // Swapping real and imaginary is S(v) = i·conj(v). The same forward
-  // kernel therefore gives the inverse by applying S·FFT·S / N per axis.
+  // swapping components gives S(v) = i·conj(v), so S·FFT·S / N inverts each axis
   const scale = inverse ? 1 / N : 1;
   const a = inverse ? im : re, b = inverse ? re : im;
   for (let i = 0; i < N*N; i++) transformLine(a, b, i*N, 1, scale, lineRe, lineIm, plan);
@@ -319,8 +304,8 @@ export function fft3d(re, im, N, inverse, lineRe, lineIm) {
     for (let x = 0; x < N; x++) transformLine(a, b, z*N*N + x, N, scale, lineRe, lineIm, plan);
   }
 
-  // Direct z lines jump N² cells on every load, repeatedly evicting
-  // the same cache lines. Transpose an XZ plane so z is contiguous.
+  // a stride of N² keeps evicting the same cache lines. transpose one xz plane
+  // at a time so z runs contiguously.
   const { planeRe, planeIm } = plan;
   for (let y = 0; y < N; y++) {
     for (let z = 0; z < N; z++) {
@@ -341,13 +326,8 @@ export function fft3d(re, im, N, inverse, lineRe, lineIm) {
   }
 }
 
-/**
- * run self-tests for fft implementation
- * verifies round-trip accuracy and complex arithmetic
- */
 export function runFFTSelfTests() {
   try {
-        // test 1d fft round-trip
         const n = 32;
         const re = new Float32Array(n);
         const im = new Float32Array(n);
@@ -371,18 +351,15 @@ export function runFFTSelfTests() {
         /* c8 ignore next */
         if (e1 >= 1e-5) throw new Error("FFT(1D) round‑trip error too large");
 
-        // test complex multiplication
         const cm = cMul(1, 2, 3, 4);
         /* c8 ignore next */
         if (Math.abs(cm[0] + 5) >= 1e-6 || Math.abs(cm[1] - 10) >= 1e-6) throw new Error("cMul incorrect");
 
-        // test complex exponential
         const dtt = 0.01, Vc = 2;
         const eh = cExp(-0.5 * dtt * Vc);
         /* c8 ignore next */
         if (Math.abs(eh[0] * eh[0] + eh[1] * eh[1] - 1) >= 1e-6) throw new Error("exp phase not unit magnitude");
 
-        // test 3d fft round-trip
         const NN = 8;
         const sz = NN * NN * NN;
         const Re3 = new Float32Array(sz);

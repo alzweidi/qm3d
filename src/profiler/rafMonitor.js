@@ -112,7 +112,7 @@ export function createMonitor({ windowMs = 5000, notifyMs = 250, histogramEdgesM
     if (typeof document !== 'undefined' && document.hidden) {
       if (rafId) { cancelAnimationFrame(rafId); rafId = 0; }
       lastT = 0;
-      // no notification needed here; HUD can infer idle from hidden
+      // the HUD already treats a hidden tab as idle
     } else if (running && rafId === 0) {
       lastT = 0;
       rafId = requestAnimationFrame(tick);

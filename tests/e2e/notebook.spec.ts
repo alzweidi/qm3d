@@ -32,7 +32,7 @@ async function readWave(file: string) {
   return decodeState(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength));
 }
 
-// Compare two captures in the same browser, excluding controls and focus rings.
+// crop out the controls and focus rings before comparing the two frames
 async function fieldImage(page: Page) {
   const box = await page.locator('.viewport canvas').boundingBox();
   if (!box) throw new Error('simulation canvas unavailable');

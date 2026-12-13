@@ -7,8 +7,7 @@ import {
   buildPotentialExponentials, addPacket3D, calculateNorm, renormalize,
 } from './quantum.js';
 
-// A real field is sampled at cell centres. An invalid sample must never
-// reach a trigonometric operator or contaminate the live wave.
+// reject invalid cell-centre samples before they reach a phase factor or the live wave
 function sampleField(target, coord, field, t) {
   let i = 0;
   for (const z of coord) for (const y of coord) for (const x of coord) {
@@ -20,8 +19,7 @@ function sampleField(target, coord, field, t) {
   }
 }
 
-// One propagator owns all of its scratch buffers. Reconfigure it without
-// resetting ψ or t when the Hamiltonian, absorber or timestep changes.
+// each propagator owns its scratch space. changing H, the absorber or Δt keeps ψ and t.
 export function createEvolution(coord, L, {
   dt, mass = 1, model = { id: 'free' }, width = 0, strength = 0, order = 2,
 }) {
@@ -51,8 +49,8 @@ export function createEvolution(coord, L, {
     return { kinetic, potential };
   }
 
-  // Symmetric fourth-order composition S(a h) S((1-2a) h) S(a h).
-  // The middle substep is negative. Never use it with an absorber.
+  // symmetric fourth-order split S(a h) S((1−2a) h) S(a h).
+  // the negative middle step would turn absorption into gain.
   const a = 1 / (2 - Math.cbrt(2));
   const first = operators(order === 4 ? a * dt : dt);
   const stages = order === 4 ? [first, operators((1 - 2*a) * dt), first] : [first];
@@ -70,8 +68,8 @@ export function createEvolution(coord, L, {
   function step(real, imaginary, t) {
     if (dynamic) {
       sample(t);
-      // Freeze V at the midpoint in both Strang half-steps. Validate the
-      // endpoint for diagnostics before committing any change to ψ.
+      // both Strang half-steps use V at the midpoint. check the endpoint
+      // for diagnostics before changing ψ.
       sampleField(work, coord, custom, t + dt / 2);
       buildPotentialExponentials(first.potential, work, cap, dt, strength);
       sample(t + dt);
@@ -84,9 +82,8 @@ export function createEvolution(coord, L, {
   return { sample, step, dynamic };
 }
 
-// σ is the standard deviation of |ψ|² for an untruncated packet. Give the
-// new basis packet unit norm before assigning its complex coefficient, so
-// changing its widths cannot also change its relative weight.
+// σ is the standard deviation of the untruncated |ψ|². normalise the packet
+// before applying its coefficient so changing its widths preserves its weight.
 export function injectGaussian(real, imaginary, coord, L, { centre, widths, k, amplitude, phase }, blocked) {
   const n = coord.length, dv = (L/n)**3;
   const a = new Float64Array(n**3), b = new Float64Array(n**3);
@@ -103,7 +100,7 @@ export function injectGaussian(real, imaginary, coord, L, { centre, widths, k, a
     a[i] = real[i] + c*r - s*j;
     b[i] = imaginary[i] + c*j + s*r;
   }
-  // A cancelling superposition has no normalised state. Leave ψ intact.
+  // exact cancellation leaves nothing to normalise. keep the old wave.
   if (!(calculateNorm(a, b, dv) > 1e-24)) return false;
   renormalize(a, b, dv);
   real.set(a);

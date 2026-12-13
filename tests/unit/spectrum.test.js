@@ -56,7 +56,7 @@ describe('periodic energy spectrum', () => {
     const { values, energy, residual } = states[0];
     expect(converged).toBe(true);
     expect(measure(values, new Float64Array(N**3), V, mass).energy).toBeCloseTo(energy,10);
-    // Direct real cosine sum for the spectral kinetic matrix in one dimension.
+    // sum cosines directly for the one-dimensional kinetic matrix
     const T = Array.from({ length: N }, (_,j) => {
       let t = 0;
       for (let k = -N/2; k < N/2; k++) t += Math.cos(2*Math.PI*k*j/N)*(2*Math.PI*k/L)**2/(2*mass*N);

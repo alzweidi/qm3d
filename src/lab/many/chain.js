@@ -1,5 +1,5 @@
-// The 210-state cap applies to the entire fixed-number sector. There is
-// no local occupation cutoff. Basis order matches the Rust enumeration.
+// the 210-state limit applies to the whole sector. site occupations have no
+// separate cut-off. keep the same basis order as the Rust solver.
 export const limit = 210;
 export const defaults = {
   sites: 4, particles: 3, hopping: 1, interaction: 2, adjacent: 0, tilt: 0,

@@ -1,9 +1,9 @@
-// Analytical models. ℏ = 1 throughout. Angles in radians, complex numbers [re, im].
+// ℏ = 1, angles in radians, complex numbers as [re, im]
 const { sin, cos, exp, hypot, PI } = Math;
 const probability = p => Math.min(1, Math.max(0, p));
 const polar = (r, phi) => [r * cos(phi), r * sin(phi)];
 
-// exp(-i ωt n·σ / 2) acting on a pure spinor. The field axis lies in xz.
+// apply exp(−i ωt n·σ / 2) to a pure spinor with the field axis in xz
 export function precess({ theta, phi, tilt, omega, t }) {
   const a = cos(theta / 2);
   const [b, c] = polar(sin(theta / 2), phi);
@@ -20,9 +20,9 @@ export function precess({ theta, phi, tilt, omega, t }) {
   return { up, down, vector, positive: vector.map(v => probability((1 + v) / 2)) };
 }
 
-// Ideal neutral beam, impulsive linear potentials ∓Fz for the first τ time units.
-// A linear potential translates a minimum-uncertainty packet without changing
-// its free spreading. Orthogonal spin labels remove interference in position.
+// linear potentials ∓Fz act on the neutral beam for time τ. they translate
+// each packet without changing its free spreading. orthogonal spin labels
+// remove interference from the position density.
 export function splitBeam({ theta, force, duration, mass, sigma, t }) {
   const elapsed = Math.min(t, duration);
   const centre = force * elapsed * (t - elapsed / 2) / mass;
@@ -36,8 +36,8 @@ export function splitBeam({ theta, force, duration, mass, sigma, t }) {
   };
 }
 
-// Static flux through the inaccessible interior. f = qΦ/h, q = +1.
-// The equal-arm interferometer and closed ring are distinct experiments.
+// flux through the inaccessible interior gives f = qΦ/h with q = +1.
+// the equal-arm interferometer and closed ring are separate experiments.
 export function fluxLoop({ flux, radius, mode, offset }) {
   const phase = 2 * PI * flux;
   const momentum = (mode - flux) / radius;
@@ -50,8 +50,8 @@ export function fluxLoop({ flux, radius, mode, offset }) {
   };
 }
 
-// ρ(0) = v |ψ⟩⟨ψ| + (1 − v) I/4. Independent phase damping of the
-// two spins at rate γ each preserves populations and damps ρ₀₃ by exp(−2γt).
+// start with ρ(0) = v |ψ⟩⟨ψ| + (1 − v) I/4. independent phase damping
+// at rate γ on each spin preserves populations and scales ρ₀₃ by exp(−2γt).
 export function spinPair({ theta, phi, visibility, rate, t, alpha, beta }) {
   const noise = (1 - visibility) / 4;
   const first = noise + visibility * cos(theta) ** 2;
@@ -65,7 +65,7 @@ export function spinPair({ theta, phi, visibility, rate, t, alpha, beta }) {
     [zero, zero, [noise, 0], zero],
     [[re, -im], zero, zero, [last, 0]],
   ];
-  // Project onto signs of (sin α, 0, cos α)·σ and (sin β, 0, cos β)·σ.
+  // project onto signs of (sin α, 0, cos α)·σ and (sin β, 0, cos β)·σ
   const a = (first - last) * cos(alpha), b = (first - last) * cos(beta);
   const correlation = visibility * cos(alpha) * cos(beta) + 2 * re * sin(alpha) * sin(beta);
   const joint = (s, r) => probability((1 + s * a + r * b + s * r * correlation) / 4);

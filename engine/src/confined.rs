@@ -1,14 +1,13 @@
-//! Full 3D real-time evolution on Dirichlet domains. The mask need not be
-//! centred or symmetric. It is extruded along the final direction, so the
-//! parallel kinetic energy commutes with the two transverse operators.
+//! 3d evolution with Dirichlet boundaries. the mask may be off-centre
+//! or asymmetric. it is uniform along the final axis, so the parallel
+//! kinetic energy commutes with both transverse operators.
 use crate::aperture::{Complex, Line};
 use crate::periodic::box_drift;
 
 fn slit_drift(n: usize, normal: usize, a: f64, real: &mut [f64], imag: &mut [f64], mask: &[f64]) {
     let mut input = vec![Complex::default(); n];
     let mut scratch = input.clone();
-    // Distinct disconnected intervals can have the same length. Pre-factor
-    // only lengths present in this geometry, separately for each substep size.
+    // disconnected intervals of equal length share a factorisation for each substep size
     let mut factors: [Vec<Option<Line>>; 2] =
         std::array::from_fn(|_| (0..=n).map(|_| None).collect());
     for index in [0, 1, 0, 2] {
@@ -44,8 +43,8 @@ fn slit_drift(n: usize, normal: usize, a: f64, real: &mut [f64], imag: &mut [f64
     }
 }
 
-// axis 3 denotes an empty infinite cube. Otherwise it is the wall normal.
-// The last plane holds the half-step attenuation, or one with no absorber.
+// axis 3 denotes an empty hard box. otherwise it gives the wall normal.
+// the final plane stores half-step attenuation, or one without an absorber.
 #[no_mangle]
 pub extern "C" fn confined(n: usize, axis: usize, lambda: f64, ptr: *mut f64, count: usize) -> i32 {
     if !(2..=64).contains(&n)
@@ -82,4 +81,98 @@ pub extern "C" fn confined(n: usize, axis: usize, lambda: f64, ptr: *mut f64, co
         }
         0
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::confined;
+    use crate::{alloc, release, with_buffer};
+    use std::f64::consts::PI;
+
+    const N: usize = 8;
+    const SIZE: usize = N * N * N;
+    const LAMBDA: f64 = 0.037;
+
+    fn step(data: &mut [f64], axis: usize, lambda: f64) -> i32 {
+        let count = data.len();
+        let ptr = alloc(count);
+        assert_eq!(
+            with_buffer(ptr, count, |a| {
+                a.copy_from_slice(data);
+                0
+            }),
+            0
+        );
+        let result = confined(N, axis, lambda, ptr, count);
+        assert_eq!(
+            with_buffer(ptr, count, |a| {
+                data.copy_from_slice(a);
+                0
+            }),
+            0
+        );
+        release(ptr, count);
+        result
+    }
+
+    #[test]
+    fn box_mode_has_the_exact_phase_and_two_half_step_losses() {
+        let k = PI / N as f64;
+        let sine = |j: usize, m: f64| (k * m * (j as f64 + 0.5)).sin();
+        let mut data = vec![0.; 4 * SIZE];
+        let mode = |i| sine(i % N, 1.) * sine(i / N % N, 2.) * sine(i / (N * N), 3.);
+        for (i, value) in data[..SIZE].iter_mut().enumerate() {
+            *value = mode(i);
+        }
+        data[3 * SIZE..].fill(0.875);
+        assert_eq!(step(&mut data, 3, LAMBDA), 0);
+        let (s, c) = (-2. * LAMBDA * k * k * (1. + 4. + 9.)).sin_cos();
+        for i in 0..SIZE {
+            let amplitude = mode(i) * 0.875_f64.powi(2);
+            assert!((data[i] - c * amplitude).hypot(data[SIZE + i] - s * amplitude) < 1e-13);
+        }
+    }
+
+    #[test]
+    fn a_closed_wall_separates_both_regions_on_each_axis() {
+        for (axis, stride) in [1, N, N * N].into_iter().enumerate() {
+            let mut data = vec![0.; 4 * SIZE];
+            data[0] = 0.6;
+            data[SIZE] = 0.8;
+            data[3 * SIZE..].fill(1.);
+            for i in 0..SIZE {
+                if i / stride % N == 3 {
+                    data[2 * SIZE + i] = 1.;
+                }
+            }
+            let start = data.clone();
+            assert_eq!(step(&mut data, axis, LAMBDA), 0);
+            assert!(data[stride].hypot(data[SIZE + stride]) > 0.01);
+            for i in 0..SIZE {
+                if i / stride % N >= 3 {
+                    assert_eq!((data[i], data[SIZE + i]), (0., 0.));
+                }
+            }
+            let norm = data[..2 * SIZE].iter().map(|x| x * x).sum::<f64>();
+            assert!((norm - 1.).abs() < 1e-13);
+            assert_eq!(step(&mut data, axis, -LAMBDA), 0);
+            assert!(data.iter().zip(start).all(|(x, y)| (x - y).abs() < 1e-13));
+        }
+    }
+
+    #[test]
+    fn rejects_invalid_geometry_and_nonfinite_output() {
+        let mut data = vec![0.; 4 * SIZE];
+        data[3 * SIZE..].fill(1.);
+        assert_eq!(step(&mut data, 4, LAMBDA), -2);
+        assert_eq!(step(&mut data, 0, f64::NAN), -2);
+        assert_eq!(step(&mut data[1..], 0, LAMBDA), -2);
+        data[2 * SIZE] = 1.;
+        assert_eq!(step(&mut data, 3, LAMBDA), -3);
+        data[SIZE] = 1.;
+        assert_eq!(step(&mut data, 0, LAMBDA), -3);
+        data[2 * SIZE] = 0.;
+        data[3 * SIZE] = f64::NAN;
+        assert_eq!(step(&mut data, 0, LAMBDA), -4);
+    }
 }

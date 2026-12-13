@@ -28,8 +28,7 @@ export default function Lab({ snapshot, close, apply, runSlits, initialTab = 'ex
   }, []);
   function navigate(id, setup) {
     if (!Object.hasOwn(sections, id)) return;
-    // A tab switch just reveals the last measurement. An explicit handoff
-    // replaces the exposure only when the optics have actually changed.
+    // keep the exposure across tabs. only a change of optics starts a new one.
     if (id === 'detector' && setup) {
       const changed = Object.keys(setup).some(key => detector.setup?.[key] !== setup[key]);
       if (changed || editedRef.current) {

@@ -44,10 +44,9 @@ const fragmentShader = `
 
   ${phaseRamp}
 
-  // Dirichlet samples live at the native cell centres. The filtered
-  // fraction of a rectangular obstacle is separable along its three axes.
-  // Remove this weight before tapering ψ to zero at the actual cell face.
-  // This matches createWallSection, including at the aperture corners.
+  // the blocked fraction of a rectangular obstacle separates by axis.
+  // remove that weight before tapering the wave to zero at the Dirichlet face,
+  // matching createWallSection at aperture corners too.
   vec4 waveAt(vec3 uv) {
     vec4 value = texture(field, uv);
     if (!hardWall) return value;
@@ -66,8 +65,8 @@ const fragmentShader = `
       weight -= coverage.x * coverage.y * coverage.z;
     }
     if (gain <= 0.0 || weight <= 0.0) return vec4(0.0);
-    // Interpolate density independently. Squaring the interpolated
-    // complex amplitude produces false bands on a travelling plane wave.
+    // interpolate density separately. squaring an interpolated complex wave
+    // would add bands to a travelling plane wave.
     return vec4(value.r * gain * gain / weight, value.yz * (gain / weight), value.a);
   }
 
@@ -79,7 +78,7 @@ const fragmentShader = `
     return sRGBTransferEOTF(vec4(colour, 1.0)).rgb;
   }
 
-  // Central differences of the sampled density, pointing out of each lobe.
+  // central differences of density, pointing out of each lobe
   vec3 normalAt(vec3 uv) {
     vec3 d = vec3(cell / lengthScale, 0.0, 0.0);
     vec3 gradient = vec3(
@@ -90,8 +89,8 @@ const fragmentShader = `
     return gradient / max(length(gradient), 1e-10);
   }
 
-  // Restrict the Fourier interpolant to a plane, then shade it at the
-  // ray hit. Contours are at 5, 25, 50 and 75% of this section's maximum.
+  // shade the Fourier slice at the ray hit. contours mark 5, 25, 50 and
+  // 75% of the peak on this plane.
   vec4 crossSection(vec3 ray) {
     if (abs(ray[axis]) < 1e-7) discard;
     float t = (section * lengthScale - cameraPosition[axis]) / ray[axis];
@@ -103,8 +102,7 @@ const fragmentShader = `
     float ratio = value.r / max(planePeak, 1e-8);
     float width = max(1e-6, length(vec2(dFdx(ratio), dFdy(ratio))));
     vec2 pixel = max(fwidth(uv), vec2(1e-6));
-    // Draw only the intersection with the downstream measurement plane.
-    // Keep the dashes anchored in world coordinates when orbiting.
+    // anchor the downstream screen dashes in world space so they stay put during orbit
     float guide = 0.0;
     if (screenNormal >= 0 && axis != screenNormal) {
       float across = point[screenNormal] - screenPosition;
@@ -115,8 +113,8 @@ const fragmentShader = `
     }
     if (t < 0.0 || min(border.x, border.y) < 0.0) discard;
     if (hardWall) {
-      // Leave excluded cells to the neutral wall overlay. Neither the
-      // plane's background alpha nor an adjacent contour belongs there.
+      // leave blocked cells to the wall overlay. background alpha and
+      // nearby contours would bleed into the wall.
       vec3 p = point * (lengthScale / cell);
       for (int i = 0; i < 3; i++) {
         if (i >= barCount) break;
@@ -136,7 +134,6 @@ const fragmentShader = `
     return vec4(colour + 0.18 * edge, 0.88 + 0.12 * edge);
   }
 
-  // Density, phase and illumination all come from the same sample volume.
   const vec3 key = vec3(-0.408248, 0.816497, -0.408248);
 
   vec2 bounds(vec3 ray) {
@@ -153,8 +150,8 @@ const fragmentShader = `
     return vec2(max(max(near.x, near.y), max(near.z, 0.0)), min(min(far.x, far.y), far.z));
   }
 
-  // Keep the level bracketed during two secant refinements. A single
-  // linear hit can drift when the ray crosses a texel boundary.
+  // keep the level bracketed for two secant steps. a single linear hit
+  // can drift across texel boundaries.
   vec3 refine(vec3 uv, vec3 delta, float a, float b, float level) {
     vec3 start = uv - delta;
     for (int j = 0; j < 2; j++) {
@@ -170,8 +167,8 @@ const fragmentShader = `
     vec4 spot = waveAt(hit);
     vec3 n = normalAt(hit);
     if (dot(n, ray) > 0.0) n = -n;
-    // Sample neighbouring lobes along the outward normal for soft contact
-    // shadows. The key light uses the same optical depth as the volume.
+    // sample along the outward normal for contact shadows. the key light
+    // uses the volume's optical depth.
     vec3 check = hit + n * (cell / lengthScale) * 3.0;
     float occlusion = waveAt(check).r / level;
     float ambient = 1.0 / (1.0 + 0.65 * occlusion);
@@ -208,8 +205,8 @@ const fragmentShader = `
     return vec4(0.0);
   }
 
-  // Hardware multisampling sees only the outer cube. Resolve the actual
-  // isosurface silhouette with a rotated four-sample pattern in ray space.
+  // hardware multisampling sees only the cube. sample four rotated ray
+  // offsets to resolve the actual silhouette.
   vec4 isosurface(vec3 ray) {
     vec3 dx = dFdx(ray) * 0.125, dy = dFdy(ray) * 0.125;
     vec3 a = 3.0 * dx + dy, b = dx - 3.0 * dy;
@@ -271,10 +268,9 @@ const fragmentShader = `
   }
 `;
 
-// Double-slit V is constant along the long dimension of the slits. Extract
-// the occupied runs from the native q,u lattice. Each run is a rectangular
-// bar extending through the whole box, including for one or no openings.
-// Cell faces, rather than the ideal parameter values, determine its edges.
+// V is constant along the slits. each occupied run on the q,u grid spans
+// the box, even with one or both slits shut. use the sampled cell faces
+// for the edges so the wall matches the solver.
 function sampledBars(V, grid, normal) {
   const q = 'xyz'.indexOf(normal), u = (q + 1) % 3;
   const dq = grid ** q, du = grid ** u;
@@ -297,10 +293,8 @@ function sampledBars(V, grid, normal) {
   return bars;
 }
 
-// A transparent overlay leaves the computed density visible, including
-// evanescent tails inside the wall. Reuse the volume's cube geometry. In
-// slice mode the two opposite faces project to the same rectangle, with
-// backface culling selecting just the one facing the camera.
+// keep the wall translucent so evanescent tails remain visible. in slice mode
+// opposite cube faces overlap, so cull the back face to avoid drawing twice.
 function wallMaterial({ slice, axis, section, lengthScale, hardWall }) {
   return new THREE.ShaderMaterial({
     uniforms: { slice, axis, section, lengthScale, hardWall },
@@ -335,9 +329,8 @@ function wallMaterial({ slice, axis, section, lengthScale, hardWall }) {
   });
 }
 
-// Density is a separate channel. Interpolating the complex samples first
-// and then squaring them would produce false minima in a plane wave.
-// Half floats are linearly filterable in WebGL 2 without optional extensions.
+// store density separately to avoid false minima in a plane wave.
+// WebGL 2 can filter half floats linearly without extensions.
 export function writeField(data, real, imaginary, dx, mask = null) {
   let sum = 0, peak = 0;
   for (let i = 0; i < real.length; i++) {
@@ -352,8 +345,7 @@ export function writeField(data, real, imaginary, dx, mask = null) {
   return { probability: sum * dx ** 3, peak };
 }
 
-// Midpoint quadrature on the displayed lattice. Volume elements cancel
-// in the ratio, and the threshold follows the displayed peak during decay.
+// cell volumes cancel in the midpoint ratio. track the displayed peak as the wave decays.
 export function probabilityAbove(real, imaginary, level) {
   let total = 0, inside = 0;
   for (let i = 0; i < real.length; i++) {
@@ -364,14 +356,13 @@ export function probabilityAbove(real, imaginary, level) {
   return total ? inside / total : null;
 }
 
-// Sweep the box from the top along (1/2, -1, 1/2). At every cell the
-// fourth channel holds the integrated density between the key and the cell.
-// Unlike the wave, illumination starts at the boundary and does not wrap.
+// sweep from the top along (1/2, −1, 1/2). channel four stores the integrated
+// density from the key light to each cell. light stops at the box boundary.
 function lightDepth(data, n, dx, previous) {
   previous.fill(0);
   const step = Math.sqrt(1.5) * dx;
   for (let y = n - 1; y >= 0; y--) {
-    // Descending traversal leaves the upstream values intact until consumed.
+    // descending order keeps upstream values intact until needed
     for (let z = n - 1; z >= 0; z--) {
       for (let x = n - 1; x >= 0; x--) {
         const i = z * n + x;
@@ -394,7 +385,7 @@ export function createVolume(grid, L) {
   const field = new THREE.Data3DTexture(data, n, n, n);
   field.type = THREE.HalfFloatType;
   field.minFilter = field.magFilter = THREE.LinearFilter;
-  // FFT samples represent cell centres of a periodic field.
+  // the periodic FFT grid samples cell centres
   field.wrapS = field.wrapT = field.wrapR = THREE.RepeatWrapping;
   const uniforms = {
     field: { value: field },
@@ -551,7 +542,7 @@ export function createVolume(grid, L) {
       const { real, imaginary } = sample;
       const amplitude2 = real ** 2 + imaginary ** 2;
       const density = sample.density ?? amplitude2;
-      // Phase is undefined at a node. Suppress round-off there as well.
+      // phase is undefined at a node. suppress rounding noise too.
       const phase = amplitude2 > stats.peak * 1e-12 ? Math.atan2(imaginary, real) : null;
       return { density, phase };
     },
@@ -590,7 +581,7 @@ export function createVolume(grid, L) {
         plane.needsUpdate = true;
         sliced = true;
       }
-      // The readout and point sizes always use native solver values.
+      // readouts and point sizes use native solver samples
       if (!stats) {
         let peak = 0;
         for (let i = 0; i < real.length; i++) {

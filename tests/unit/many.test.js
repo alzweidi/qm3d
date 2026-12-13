@@ -24,8 +24,8 @@ it('retains all allowed configurations and rejects malformed settings before the
 });
 
 it('resolves every amplitude of three interacting particles against a labelled-particle calculation', () => {
-  // Independent 27-state tensor product. Move one labelled particle at a
-  // time, count equal pairs directly and use the exponential power series.
+  // work in the 27 labelled states, hopping one particle at a time
+  // count coincident pairs directly and use the power series for the exponential
   const settings = {...defaults,sites:3,particles:3,tilt:0.45,hopping:0.6,interaction:-1.2,adjacent:0.75,duration:0.5};
   const { frames,basis } = solveChain(wasm,settings);
   const labels = Array.from({length:27}, (_,k) => [Math.floor(k/9),Math.floor(k/3)%3,k%3]);
@@ -85,7 +85,7 @@ it('keeps an untilted ground state reflection-even across a small-gap quench', (
   }
   const biased = solveChain(wasm,{...settings,tilt:0.1});
   expect(biased.frames[0].mean[0]).toBeGreaterThan(7.9);
-  // A labelled initial occupation must remain asymmetric even at zero tilt.
+  // zero tilt still allows a deliberately asymmetric Fock state
   const fock = solveChain(wasm,{...settings,initial:0});
   expect(fock.frames[0].mean[0]).toBeCloseTo(8,12);
 });

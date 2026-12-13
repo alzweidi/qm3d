@@ -1,18 +1,16 @@
-// Vitest setup: deterministic RNG and jest-dom matchers
 import '@testing-library/jest-dom/vitest';
 import seedrandom from 'seedrandom';
 import { expect, afterEach } from 'vitest';
 import { cleanup } from '@testing-library/react';
 
-// make Math.random deterministic across test runs
+// use the same random packets on every run
 seedrandom('qm3d-fixed-seed', { global: true });
 
-// ensure DOM is cleaned between tests (robustness across environments)
 afterEach(() => {
   cleanup();
 });
 
-// custom matcher: compare arrays element-wise with precision (digits)
+// compare each element with an absolute tolerance of 10^(-precision)
 expect.extend({
   toEqualCloseTo(received, expected, precision = 6) {
     const rec = Array.from(received);

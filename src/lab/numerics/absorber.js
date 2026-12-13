@@ -1,9 +1,8 @@
 import { fft1d_p, makeFFTPlan } from '../../physics/fft.js';
 import { createAbsorbingBoundary, createCoordinateArray, createKSpaceArrays, renormalize } from '../../physics/quantum.js';
 
-// Normal incidence on a single pair of faces. For a free particle the
-// additive x, y, z ramps separate exactly. Isolate one axis so transverse
-// loss cannot masquerade as good absorption along the direction of travel.
+// the free wave separates along the three ramps. test normal incidence on
+// one axis so loss at the sides can't hide reflection at the end.
 export function benchmark(snapshot, { mode = Math.round(snapshot.N*0.2), maxWidth = 0.3 } = {}, report = () => {}) {
   const { N, L, dt, mass, absorbFrac, absorbStrength, absorbing } = snapshot;
   if (!Number.isInteger(mode) || mode <= 0 || mode >= N/2) throw new RangeError('choose a resolved positive carrier mode');
@@ -19,7 +18,7 @@ export function benchmark(snapshot, { mode = Math.round(snapshot.N*0.2), maxWidt
   const envelope = coord.map(x => Math.exp(-0.25*(x/(0.07*L))**2));
   const real = coord.map((x,i) => envelope[i]*Math.cos(k*x));
   const imaginary = coord.map((x,i) => envelope[i]*Math.sin(k*x));
-  // Eliminate any incoming negative momentum before measuring reflection.
+  // remove negative momentum so a returning wave can only come from reflection
   fft1d_p(real, imaginary, false, plan);
   real[0] = imaginary[0] = 0;
   real.fill(0, N/2);
@@ -31,7 +30,7 @@ export function benchmark(snapshot, { mode = Math.round(snapshot.N*0.2), maxWidt
   function trial(width, strength) {
     const id = width + '/' + strength;
     if (tested.has(id)) return tested.get(id);
-    // A line through the centre of the production CAP has no y or z damping.
+    // the centre line has no y or z damping
     const start = (N*N + N)*N/2;
     const ramp = createAbsorbingBoundary(N,width).slice(start,start+N);
     const mask = ramp.map(value => Math.exp(-dt*strength*value/2));

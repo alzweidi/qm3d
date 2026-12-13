@@ -1,7 +1,6 @@
 import * as THREE from 'three';
 
-// Limit the long edge in either orientation. Video codecs often require
-// even dimensions, including when the stage has an odd CSS pixel size.
+// some codecs need even dimensions, including on odd-sized canvases
 export function getCaptureSize(viewport, longEdge, { video = false } = {}) {
   let w = viewport?.clientWidth, h = viewport?.clientHeight;
   if (!(w > 0 && h > 0)) [w, h] = [16, 9];
@@ -11,8 +10,8 @@ export function getCaptureSize(viewport, longEdge, { video = false } = {}) {
   return { width: pixels(w), height: pixels(h) };
 }
 
-// Apply both the device limits and the supersampling budget before
-// allocating a framebuffer. WebGL returns typed arrays for the two ranges.
+// check device limits and the supersampling budget before allocating the framebuffer.
+// WebGL returns both ranges as typed arrays.
 function bufferSize(renderer, width, height, dpr, ssaa) {
   const gl = renderer.getContext();
   const limit = Math.min(gl.getParameter(gl.MAX_RENDERBUFFER_SIZE), gl.getParameter(gl.MAX_TEXTURE_SIZE));
@@ -88,8 +87,7 @@ export async function captureScreenshot({ scene, camera, points, renderer, width
   const buffer = bufferSize(renderer, width, height, dpr, ssaa);
   const output = outputContext(Math.min(width, buffer.w), Math.min(height, buffer.h));
 
-  // Use the live colour conversion and multisampling. Restore the renderer
-  // synchronously so the next simulation step never sees the capture size.
+  // use the live colour conversion and multisampling. restore the size before the next step.
   const size = renderer.getSize(new THREE.Vector2());
   const pixelRatio = renderer.getPixelRatio();
   const viewport = renderer.getViewport(new THREE.Vector4());
@@ -124,7 +122,7 @@ export function startRecording({
   if (!mimeType) throw new Error('No supported video format');
 
   const clone = new THREE.PerspectiveCamera();
-  // Resizing the live stage mid-recording must not change the movie's framing.
+  // keep the framing fixed if the stage changes size mid-recording
   const fov = camera.fov;
   const offscreen = new THREE.WebGLRenderer({ antialias: true, alpha: false, powerPreference: 'high-performance' });
   offscreen.outputColorSpace = THREE.SRGBColorSpace;
@@ -140,8 +138,7 @@ export function startRecording({
     offscreen.dispose();
   }
 
-  // One completion promise handles both the stop button and a codec
-  // failure that arrives during recording, before anyone requests a stop.
+  // a codec can fail before the user presses stop. both paths settle the same promise.
   let fail;
   const done = new Promise((resolve, reject) => {
     fail = error => {

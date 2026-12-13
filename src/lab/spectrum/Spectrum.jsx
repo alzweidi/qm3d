@@ -208,7 +208,7 @@ export default function Spectrum({ snapshot, apply }) {
   }
 
   function configure(patch) {
-    // Never show an old pass or enable Prepare under a new tolerance.
+    // changing the tolerance invalidates the last pass and its preparation
     setSettings({ ...settings, ...patch });
     setHistory([]);
     setResult(null);

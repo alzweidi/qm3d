@@ -1,5 +1,5 @@
-// Screen coordinates in mm, increasing rightwards and upwards.
-// Each entry is a probability per trial, including the detector's finite area.
+// screen coordinates in mm, increasing right and up.
+// each pixel stores a probability per trial. a trial can miss the screen.
 function screen(probabilities, columns, rows, width, height, horizontal, vertical) {
   const cumulative = new Float64Array(probabilities.length);
   const marginal = new Float64Array(columns);
@@ -16,8 +16,8 @@ function screen(probabilities, columns, rows, width, height, horizontal, vertica
   };
 }
 
-// Eight-point Gauss–Legendre per pixel. Even at the coarsest setting the
-// shortest fringe period spans more than one pixel.
+// eight-point Gauss–Legendre per pixel. even the shortest fringe period
+// spans more than one pixel on the coarsest grid.
 const nodes = [0.1834346424956498, 0.525532409916329, 0.7966664774136267, 0.9602898564975363];
 const weights = [0.362683783378362, 0.3137066458778873, 0.2223810344533745, 0.1012285362903763];
 function integrate(count, span, density) {
@@ -42,9 +42,9 @@ export function visibility({ paths, distinguishability, decoherence }) {
   return paths === 'both' ? Math.sqrt(1 - distinguishability ** 2) * (1 - decoherence) : 0;
 }
 
-// Equal rectangular apertures, 40 × 60 nm. λ = 0.05 nm, z = 0.50 m.
-// u = aX/(λz), v = bY/(λz). The single-slit envelopes integrate to one
-// over the full plane. Non-overlapping slits make the cross integral zero.
+// equal 40 × 60 nm apertures, λ = 0.05 nm, z = 0.50 m.
+// u = aX/(λz), v = bY/(λz). each envelope integrates to one over the plane.
+// the cross term integrates to zero because the slits are disjoint.
 export function diffraction({ resolution, separation, phase, ...tags }) {
   const contrast = visibility(tags);
   const columns = resolution, rows = resolution / 2;
@@ -58,8 +58,7 @@ export function diffraction({ resolution, separation, phase, ...tags }) {
   return screen(probabilities, columns, rows, 1.5, 0.75, 'x', 'y');
 }
 
-// A position measurement at fixed t, conditional on survival. Group whole
-// cells into detector pixels and include misses outside the chosen slab.
+// condition on survival at time t. bin whole cells and count misses outside the slab.
 export function positionScreen({ N, L, real, imaginary, model }, { axis, slice, resolution }) {
   const n = resolution;
   if (!['x', 'y', 'z'].includes(axis)) throw new RangeError('choose a detector axis');
@@ -67,9 +66,8 @@ export function positionScreen({ N, L, real, imaginary, model }, { axis, slice, 
   if (slice !== null && (!Number.isInteger(slice) || slice < 0 || slice >= N)) {
     throw new RangeError('slice outside grid');
   }
-  // Match measureSlits: u crosses the openings and v runs along them.
-  // For a y-facing wall the conventional xz projection would sum out z,
-  // erasing the fringes in the histogram even though the plate is correct.
+  // as in measureSlits, u crosses the openings and v runs along them.
+  // for a wall facing y, summing over z would erase the fringes.
   const q = 'xyz'.indexOf(axis);
   const [horizontal, vertical] = model?.id === 'doubleSlit' && model.params?.axis === axis
     ? ['xyz'[(q + 1) % 3], 'xyz'[(q + 2) % 3]]
@@ -104,8 +102,7 @@ export function emptyRun(detector, seed) {
   };
 }
 
-// Mulberry32. Keep the full integer state with each run so that stepping,
-// streaming and bulk runs have exactly the same sequence for a given seed.
+// keep the full Mulberry32 state so batches and single steps give the same sequence
 export function fire(detector, run, efficiency, shots) {
   const { cumulative, columns, acceptance } = detector;
   let { hits, state } = run;
@@ -151,13 +148,13 @@ export function detectorCSV(detector, run, efficiency, settings) {
   return lines.join('\r\n');
 }
 
-// Bounded integer fields keep untrusted links cheap to parse and replay.
-// The version fixes the source geometry, units, pixel integration and RNG.
+// bound the integer fields to limit replay costs. the version fixes the
+// geometry, units, pixel integration and random sequence.
 export const replayLimit = 1000000;
 
 export function detectorHash(settings, seed, efficiency, trials) {
-  // Twentieths of a slit width and fifths of a degree exactly represent
-  // the old quarter-width / 5° grid and the experiment's 0.1 / 1.8° grid.
+  // units of 1/20 slit width and 0.2° fit both the old 0.25 / 5° grid
+  // and the current 0.1 / 1.8° grid exactly
   return '#detector=' + [2, settings.paths, Math.round(settings.separation * 20), Math.round(settings.phase_deg * 5),
     Math.round(settings.distinguishability * 100), Math.round(settings.decoherence * 100),
     settings.resolution, Math.round(efficiency * 100), seed, trials > replayLimit ? 0 : trials].join(',');

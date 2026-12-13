@@ -42,8 +42,8 @@ export function validateModel(model, L) {
 }
 
 function validate(meta) {
-  // v1 readers must reject a hard boundary instead of silently evolving
-  // the saved wave with their periodic Fourier Hamiltonian.
+  // v1 assumes periodic boundaries. use a different version for hard walls
+  // so older readers reject the file.
   check(meta?.version === (meta?.model?.hardWall ? 2 : 1), 'version');
   const { N, L, dtScale } = meta;
   const out = {};
@@ -77,8 +77,7 @@ function validate(meta) {
   check(Math.hypot(...out.camera.map((v, i) => v - out.target[i])) > 0, 'view');
   check(meta.wave === null || (typeof meta.wave === 'string' && meta.wave.length > 0 && meta.wave.length <= 48), 'wave');
   out.wave = meta.wave;
-  // Optional in older v1 files. Both belong to the evolved wave, never
-  // to a fresh preparation made from a shared setup link.
+  // older v1 files may omit both fields. a fresh setup link starts without either.
   if (meta.initialPeak !== undefined)
     out.initialPeak = number(meta.initialPeak, 0, 1.001 * (N / L) ** 3, 'initial peak');
   if (meta.beamChanged !== undefined) {
@@ -91,16 +90,14 @@ function validate(meta) {
   return out;
 }
 
-// Versioned little-endian binary. Checksum covers the metadata and both
-// planes so that an interrupted write cannot silently change an experiment.
+// little-endian file. the checksum covers the metadata and both wave planes.
 const magic = 0x44334d51; // QM3D
 function checksum(bytes) {
   let hash = 2166136261;
   for (const byte of bytes) hash = Math.imul(hash ^ byte, 16777619);
   return hash >>> 0;
 }
-// A successful save must also be readable. Validate before writing any bytes,
-// including the potential at the saved instant and hard-wall exclusions.
+// save and load share these checks, including V at the saved time and the wall mask
 function checkWave(config, real, imaginary) {
   const probability = calculateNorm(real, imaginary, (config.L / config.N) ** 3);
   check(Number.isFinite(probability) && probability <= 1.001 && (config.wave !== null || probability === 0), 'probability');
@@ -152,7 +149,7 @@ export function setupHash(snapshot) {
   const { real, imaginary, ...config } = snapshot;
   if (!real || !imaginary || !examples.includes(config.wave) || config.model.hardWall) return null;
   if (config.model.id === 'custom') {
-    // A valid driven field can still be singular at the restart instant.
+    // a driven field can be valid now but singular at t = 0
     try { modelAtTime({ ...config, time: 0 }); } catch { return null; }
   }
   delete config.initialPeak;
@@ -169,7 +166,7 @@ export function sharedSetup(hash) {
   return { ...config, ...initialConditions(config) };
 }
 
-// SI conversion using the CODATA electron mass and exact SI h and e.
+// electron mass from CODATA, h and e exact in SI
 // https://physics.nist.gov/cuu/Constants/Table/allascii.txt
 export function units(nm) {
   const m = 9.1093837139e-31, hbar = 6.62607015e-34 / (2 * Math.PI);

@@ -2,13 +2,12 @@
 import { afterEach, beforeAll, describe, it, expect, vi } from 'vitest';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 
-// Keep the volume mesh and its field texture real, without a WebGL context.
+// keep the real mesh and field texture so we can inspect them without WebGL
 vi.mock('../../src/rendering/visualisation.js', () => {
   const updatePointCloud = vi.fn();
   let lastPointCloud = null;
   let volume;
   function initialiseThreeJS() {
-    // minimal stubs
     const renderer = {
       setPixelRatio: vi.fn(),
       setSize: vi.fn(),
@@ -54,7 +53,6 @@ vi.mock('../../src/rendering/visualisation.js', () => {
   };
 });
 
-// Ensure RAF exists in JSDOM
 beforeAll(() => {
   if (globalThis.requestAnimationFrame == null) {
     globalThis.requestAnimationFrame = (cb) => setTimeout(cb, 0);
@@ -90,7 +88,7 @@ function setTabHidden(hidden) {
   fireEvent(document, new Event('visibilitychange'));
 }
 
-// Start observing after initialisation so the seeded packet cannot satisfy the assertion.
+// start spying after the initial packet has been added
 function addPacket() {
   const spy = vi.spyOn(Quantum, 'addPacket3D');
   clickButton('add packet');
@@ -161,7 +159,7 @@ describe('QuantumWaveEngine (mocked visualisation)', () => {
     setParameter('cap strength', 0);
     setParameter('rendering mode', 'points');
     evolve.mockImplementation(() => {});
-    // Cross the old 60-frame auto-normalisation interval.
+    // run past frame 60, where the old solver used to renormalise
     for (let i = 0; i < 60; i++) fireEvent.click(step);
     setParameter('rendering mode', 'volume');
     expect(screen.getByText('0.2500')).toBeVisible();
