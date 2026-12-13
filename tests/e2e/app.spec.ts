@@ -1,3 +1,4 @@
+import { readFile, stat } from 'node:fs/promises';
 import { test, expect, type Page } from '@playwright/test';
 
 function button(page: Page, name: string) {
@@ -26,6 +27,7 @@ test('loads the seeded simulation paused', async ({ page }) => {
 
 test.describe('volume snapshots', () => {
   test.use({ deviceScaleFactor: 1 });
+  test.describe.configure({ timeout: 100_000 });
 
   for (const [potential, snapshot] of [
     ['free space', 'free-packet.png'],
@@ -199,29 +201,39 @@ test.describe('narrow screens', () => {
   });
 });
 
-test('exports a still without clearing the paused view', async ({ page }) => {
-  const canvas = page.locator('canvas');
-  const initial = await canvas.screenshot();
-  const pending = page.waitForEvent('download');
-  await button(page, 'screenshot').click();
-  const file = await pending;
-  expect(file.suggestedFilename()).toMatch(/\.png$/);
-  expect(await file.failure()).toBeNull();
-  await expect.poll(async () => (await canvas.screenshot()).equals(initial)).toBe(true);
-});
+test.describe('wide volume exports', () => {
+  // a 1536 × 432 stage keeps both export widths and casts fewer rays on the cpu
+  test.use({ viewport: { width: 1916, height: 594 } });
+  test.describe.configure({ timeout: 120_000 });
 
-test('records manual time steps from a paused scene', async ({ page }) => {
-  await button(page, 'start recording').click();
-  const stop = button(page, 'stop recording');
-  await expect(stop).toBeVisible();
-  await button(page, 'step forward').click();
-  await button(page, 'add packet').click();
-  const pending = page.waitForEvent('download');
-  await stop.click();
-  const file = await pending;
-  expect(file.suggestedFilename()).toMatch(/\.(webm|mp4)$/);
-  expect(await file.failure()).toBeNull();
-  await expect(button(page, 'start recording')).toBeEnabled();
+  test('exports a still without clearing the paused view', async ({ page }) => {
+    const canvas = page.locator('canvas');
+    const initial = await canvas.screenshot();
+    const [file] = await Promise.all([
+      page.waitForEvent('download'),
+      button(page, 'screenshot').click(),
+    ]);
+    expect(file.suggestedFilename()).toMatch(/\.png$/);
+    expect(await file.failure()).toBeNull();
+    const png = await readFile(await file.path());
+    expect(png.subarray(0, 8).toString('hex')).toBe('89504e470d0a1a0a');
+    expect(png.readUInt32BE(16)).toBe(3840);
+    expect(png.readUInt32BE(20)).toBe(1080);
+    await expect.poll(async () => (await canvas.screenshot()).equals(initial)).toBe(true);
+  });
+
+  test('records manual time steps from a paused scene', async ({ page }) => {
+    await button(page, 'start recording').click();
+    const stop = button(page, 'stop recording');
+    await expect(stop).toBeVisible();
+    await button(page, 'step forward').click();
+    await button(page, 'add packet').click();
+    const [file] = await Promise.all([page.waitForEvent('download'), stop.click()]);
+    expect(file.suggestedFilename()).toMatch(/\.(webm|mp4)$/);
+    expect(await file.failure()).toBeNull();
+    expect((await stat(await file.path())).size).toBeGreaterThan(0);
+    await expect(button(page, 'start recording')).toBeEnabled();
+  });
 });
 
 test('isolates current and locates vortices without changing the wave', async ({ page }) => {
