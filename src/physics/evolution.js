@@ -1,5 +1,6 @@
 import { compilePotential } from './expression.js';
 import { buildPotential } from './potentials.js';
+import { hardEvolution } from './walls.js';
 import {
   createKSpaceArrays, createAbsorbingBoundary, buildKineticExponentials,
   buildPotentialExponentials, timeStep, addPacket3D, calculateNorm, renormalize,
@@ -30,9 +31,10 @@ export function createEvolution(coord, L, {
   const absorbing = width > 0 && strength > 0;
   if (absorbing && dt < 0) throw new RangeError('backward evolution would amplify the absorbing layer');
   if (order !== 2 && order !== 4) throw new RangeError('choose splitting order 2 or 4');
-  if (order === 4 && (dynamic || absorbing)) {
+  if (order === 4 && (dynamic || absorbing || model.hardWall)) {
     throw new RangeError('fourth order requires a static field and periodic boundaries');
   }
+  if (model.hardWall) return hardEvolution(coord, L, model, mass, dt, width, strength);
   const V = new Float64Array(size);
   if (!custom) buildPotential(V, coord, model.id, model.params, mass, model.centre);
   else if (!dynamic) sampleField(V, coord, custom, 0);
@@ -84,11 +86,15 @@ export function createEvolution(coord, L, {
 // σ is the standard deviation of |ψ|² for an untruncated packet. Give the
 // new basis packet unit norm before assigning its complex coefficient, so
 // changing its widths cannot also change its relative weight.
-export function injectGaussian(real, imaginary, coord, L, { centre, widths, k, amplitude, phase }) {
+export function injectGaussian(real, imaginary, coord, L, { centre, widths, k, amplitude, phase }, blocked) {
   const n = coord.length, dv = (L/n)**3;
   const a = new Float64Array(n**3), b = new Float64Array(n**3);
   const scratch = Array.from({ length: 6 }, () => new Float64Array(n));
   addPacket3D(a, b, coord, n, ...centre, ...widths.map(s => Math.SQRT2 * s), ...k, 1, ...scratch);
+  if (blocked) {
+    for (let i = 0; i < a.length; i++) if (blocked[i]) a[i] = b[i] = 0;
+    if (calculateNorm(a, b, dv) < 1e-24) return false;
+  }
   renormalize(a, b, dv);
   const c = amplitude * Math.cos(phase), s = amplitude * Math.sin(phase);
   for (let i = 0; i < a.length; i++) {

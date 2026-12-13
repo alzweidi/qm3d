@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { calculateNorm } from '../physics/quantum.js';
 import { createReconstruction } from './reconstruct.js';
-import { createSectionSampler } from './section.js';
+import { createSectionSampler, createWallSection } from './section.js';
 import { createVortices } from './vortices.js';
 import { createFlow } from './flow.js';
 import { phaseRamp } from './shaders.js';
@@ -29,13 +29,47 @@ const fragmentShader = `
   uniform int axis;
   uniform float planePeak;
   uniform float section;
+  uniform int clipAxis;
+  uniform float cutOffset;
+  uniform bool cutFlip;
   uniform int screenNormal;
   uniform float screenPosition;
+  uniform bool hardWall;
+  uniform int barCount;
+  uniform vec3 barLo[3];
+  uniform vec3 barHi[3];
   uniform float fraction;
   uniform float peak;
   varying vec3 worldPosition;
 
   ${phaseRamp}
+
+  // Dirichlet samples live at the native cell centres. The filtered
+  // fraction of a rectangular obstacle is separable along its three axes.
+  // Remove this weight before tapering ψ to zero at the actual cell face.
+  // This matches createWallSection, including at the aperture corners.
+  vec4 waveAt(vec3 uv) {
+    vec4 value = texture(field, uv);
+    if (!hardWall) return value;
+    float n = lengthScale / cell;
+    vec3 p = n * uv;
+    vec3 edge = clamp(2.0 * min(p, n-p), 0.0, 1.0);
+    float gain = edge.x * edge.y * edge.z;
+    vec3 c = clamp(p, 0.5, n - 0.5);
+    float weight = 1.0;
+    for (int i = 0; i < 3; i++) {
+      if (i >= barCount) break;
+      vec3 distanceToBar = max(barLo[i] - p, p - barHi[i]);
+      float d = max(max(distanceToBar.x, distanceToBar.y), distanceToBar.z);
+      gain *= clamp(2.0 * d, 0.0, 1.0);
+      vec3 coverage = clamp(0.5 - max(barLo[i] - c, c - barHi[i]), 0.0, 1.0);
+      weight -= coverage.x * coverage.y * coverage.z;
+    }
+    if (gain <= 0.0 || weight <= 0.0) return vec4(0.0);
+    // Interpolate density independently. Squaring the interpolated
+    // complex amplitude produces false bands on a travelling plane wave.
+    return vec4(value.r * gain * gain / weight, value.yz * (gain / weight), value.a);
+  }
 
   vec3 tint(vec3 sampleValue) {
     vec2 psi = sampleValue.yz;
@@ -49,9 +83,9 @@ const fragmentShader = `
   vec3 normalAt(vec3 uv) {
     vec3 d = vec3(cell / lengthScale, 0.0, 0.0);
     vec3 gradient = vec3(
-      texture(field, uv - d.xyz).r - texture(field, uv + d.xyz).r,
-      texture(field, uv - d.yxz).r - texture(field, uv + d.yxz).r,
-      texture(field, uv - d.yzx).r - texture(field, uv + d.yzx).r
+      waveAt(uv - d.xyz).r - waveAt(uv + d.xyz).r,
+      waveAt(uv - d.yxz).r - waveAt(uv + d.yxz).r,
+      waveAt(uv - d.yzx).r - waveAt(uv + d.yzx).r
     );
     return gradient / max(length(gradient), 1e-10);
   }
@@ -64,7 +98,8 @@ const fragmentShader = `
     vec3 point = (cameraPosition + ray * t) / lengthScale + 0.5;
     vec2 uv = axis == 0 ? point.yz : axis == 1 ? point.xz : point.xy;
     vec2 border = min(uv, 1.0 - uv);
-    vec3 value = texture(plane, uv).rgb;
+    if (hardWall) point[axis] = section + 0.5;
+    vec3 value = hardWall ? waveAt(point).rgb : texture(plane, uv).rgb;
     float ratio = value.r / max(planePeak, 1e-8);
     float width = max(1e-6, length(vec2(dFdx(ratio), dFdy(ratio))));
     vec2 pixel = max(fwidth(uv), vec2(1e-6));
@@ -79,9 +114,18 @@ const fragmentShader = `
       guide = line * (1.0 - smoothstep(0.26 - blur, 0.26 + blur, abs(fract(along + 0.5) - 0.5)));
     }
     if (t < 0.0 || min(border.x, border.y) < 0.0) discard;
+    if (hardWall) {
+      // Leave excluded cells to the neutral wall overlay. Neither the
+      // plane's background alpha nor an adjacent contour belongs there.
+      vec3 p = point * (lengthScale / cell);
+      for (int i = 0; i < 3; i++) {
+        if (i >= barCount) break;
+        if (all(greaterThanEqual(p, barLo[i])) && all(lessThanEqual(p, barHi[i]))) discard;
+      }
+    }
     vec3 hue = tint(value);
     vec3 colour = mix(vec3(0.003, 0.004, 0.006), hue, 1.0 - exp(-150.0 * exposure * value.r));
-    if (contours && planePeak > 1e-8) {
+    if (contours && planePeak > 1e-8 && (!hardWall || value.r > 0.0)) {
       vec4 d = abs(vec4(0.05, 0.25, 0.5, 0.75) - ratio);
       float dist = min(min(d.x, d.y), min(d.z, d.w)) / width;
       float line = (1.0 - smoothstep(0.0, 1.1, dist)) * smoothstep(1e-6, 1e-4, planePeak);
@@ -99,6 +143,11 @@ const fragmentShader = `
     vec3 inv = mix(vec3(-1.0), vec3(1.0), step(vec3(0.0), ray)) / max(abs(ray), vec3(1e-7));
     vec3 lo = (-0.5 * lengthScale - cameraPosition) * inv;
     vec3 hi = ( 0.5 * lengthScale - cameraPosition) * inv;
+    if (clipAxis >= 0) {
+      float planeT = (lengthScale * cutOffset - cameraPosition[clipAxis]) * inv[clipAxis];
+      if (cutFlip) lo[clipAxis] = planeT;
+      else hi[clipAxis] = planeT;
+    }
     vec3 near = min(lo, hi);
     vec3 far = max(lo, hi);
     return vec2(max(max(near.x, near.y), max(near.z, 0.0)), min(min(far.x, far.y), far.z));
@@ -110,7 +159,7 @@ const fragmentShader = `
     vec3 start = uv - delta;
     for (int j = 0; j < 2; j++) {
       vec3 hit = mix(start, uv, (level - a) / (b - a));
-      float sampleRho = texture(field, hit).r;
+      float sampleRho = waveAt(hit).r;
       if ((sampleRho >= level) == (b >= level)) { uv = hit; b = sampleRho; }
       else { start = hit; a = sampleRho; }
     }
@@ -118,13 +167,13 @@ const fragmentShader = `
   }
 
   vec3 shadeSurface(vec3 hit, vec3 ray, float level) {
-    vec4 spot = texture(field, hit);
+    vec4 spot = waveAt(hit);
     vec3 n = normalAt(hit);
     if (dot(n, ray) > 0.0) n = -n;
     // Sample neighbouring lobes along the outward normal for soft contact
     // shadows. The key light uses the same optical depth as the volume.
     vec3 check = hit + n * (cell / lengthScale) * 3.0;
-    float occlusion = texture(field, check).r / level;
+    float occlusion = waveAt(check).r / level;
     float ambient = 1.0 / (1.0 + 0.65 * occlusion);
     float shadow = exp(-55.0 * spot.a);
     float rim = pow(1.0 - clamp(dot(n, -ray), 0.0, 1.0), 3.0);
@@ -146,10 +195,10 @@ const fragmentShader = `
     vec3 delta = ray * span / (float(count) * lengthScale);
     vec3 uv = (cameraPosition + ray * limits.x) / lengthScale + 0.5 - offset;
     float level = max(peak * fraction, 1e-7);
-    float previous = texture(field, uv).r;
+    float previous = waveAt(uv).r;
     for (int i = 0; i < count; i++) {
       uv += delta;
-      float rho = texture(field, uv).r;
+      float rho = waveAt(uv).r;
       if ((rho >= level) != (previous >= level)) {
         vec3 hit = refine(uv, delta, previous, rho, level);
         return vec4(shadeSurface(hit, ray, level), 1.0);
@@ -182,7 +231,7 @@ const fragmentShader = `
     float previous = 0.0;
 
     for (int i = 0; i < count; i++, uv += delta) {
-      vec4 value = texture(field, uv);
+      vec4 value = waveAt(uv);
       float density = exposure * value.r;
       if (density < 1e-7) { previous = density; continue; }
       vec3 colour = tint(value.rgb);
@@ -199,7 +248,7 @@ const fragmentShader = `
           float rim = pow(1.0 - clamp(dot(n, -ray), 0.0, 1.0), 2.5);
           float specular = pow(max(0.0, dot(n, normalize(key-ray))), 35.0);
           float fill = max(dot(n, key), 0.0) * scatter;
-          vec3 highlightColour = tint(texture(field, hit).rgb);
+          vec3 highlightColour = tint(waveAt(hit).rgb);
           vec3 shine = highlightColour * (0.17 * fill + rim * 0.55) + 0.22 * rim * rim * rim + specular * 0.46 * mix(highlightColour, vec3(1.0), 0.4);
           light += transmission * shine;
           transmission *= 0.86;
@@ -252,9 +301,9 @@ function sampledBars(V, grid, normal) {
 // evanescent tails inside the wall. Reuse the volume's cube geometry. In
 // slice mode the two opposite faces project to the same rectangle, with
 // backface culling selecting just the one facing the camera.
-function wallMaterial({ slice, axis, section, lengthScale }) {
+function wallMaterial({ slice, axis, section, lengthScale, hardWall }) {
   return new THREE.ShaderMaterial({
-    uniforms: { slice, axis, section, lengthScale },
+    uniforms: { slice, axis, section, lengthScale, hardWall },
     transparent: true, depthWrite: false, depthTest: false,
     vertexShader: `
       uniform bool slice;
@@ -272,13 +321,14 @@ function wallMaterial({ slice, axis, section, lengthScale }) {
       }
     `,
     fragmentShader: `
+      uniform bool hardWall;
       varying vec2 face;
       varying float light;
       void main() {
         vec2 d = min(face, 1.0 - face) / max(fwidth(face), vec2(1e-6));
         float edge = 1.0 - smoothstep(0.3, 1.6, min(d.x, d.y));
         vec3 silver = mix(vec3(0.38, 0.42, 0.47) * light, vec3(0.78, 0.84, 0.92), edge);
-        gl_FragColor = vec4(silver, mix(0.18 * light, 0.65, edge));
+        gl_FragColor = vec4(silver, mix((hardWall ? 0.34 : 0.18) * light, 0.65, edge));
         #include <colorspace_fragment>
       }
     `,
@@ -288,10 +338,10 @@ function wallMaterial({ slice, axis, section, lengthScale }) {
 // Density is a separate channel. Interpolating the complex samples first
 // and then squaring them would produce false minima in a plane wave.
 // Half floats are linearly filterable in WebGL 2 without optional extensions.
-export function writeField(data, real, imaginary, dx) {
+export function writeField(data, real, imaginary, dx, mask = null) {
   let sum = 0, peak = 0;
   for (let i = 0; i < real.length; i++) {
-    const re = real[i], im = imaginary[i];
+    const re = mask?.[i] ? 0 : real[i], im = mask?.[i] ? 0 : imaginary[i];
     const rho = re * re + im * im;
     sum += rho;
     peak = Math.max(peak, rho);
@@ -361,8 +411,15 @@ export function createVolume(grid, L) {
     planePeak: { value: 0 },
     axis: { value: 2 },
     section: { value: 0 },
+    clipAxis: { value: -1 },
+    cutOffset: { value: 0 },
+    cutFlip: { value: false },
     screenNormal: { value: -1 },
     screenPosition: { value: 0 },
+    hardWall: { value: false },
+    barCount: { value: 0 },
+    barLo: { value: Array.from({ length: 3 }, () => new THREE.Vector3()) },
+    barHi: { value: Array.from({ length: 3 }, () => new THREE.Vector3()) },
     fraction: { value: 0.2 },
     peak: { value: 0 },
   };
@@ -372,19 +429,39 @@ export function createVolume(grid, L) {
   });
   const mesh = new THREE.Mesh(new THREE.BoxGeometry(L, L, L), material);
   mesh.renderOrder = 1;
-  let flow, cores, sampler;
+  let flow, cores, sampler, wallSampler, wallField, wallCurrent, mask;
   let stats, traced = false, located = false;
   let uploaded = false, lit = false, sliced = false;
   let wall, modeName = 'volume', bars = [];
   const blocks = [];
   function displayWall() {
     const axis = uniforms.axis.value;
+    const plane = (uniforms.section.value + 0.5) * grid;
     const cut = Math.min(grid - 1, Math.floor((uniforms.section.value + 0.5) * grid));
     blocks.forEach((block, i) => {
       const bar = bars[i];
+      const intersects = bar && (uniforms.hardWall.value ? plane >= bar.lo[axis] && plane <= bar.hi[axis] :
+        cut >= bar.lo[axis] && cut < bar.hi[axis]);
       block.visible = !!bar && (modeName === 'volume'
-        || (modeName === 'slice' && cut >= bar.lo[axis] && cut < bar.hi[axis]));
+        || (modeName === 'slice' && intersects));
     });
+  }
+  function boundary(hardWall, current) {
+    if (wallCurrent !== current) traced = false;
+    wallCurrent = current;
+    if (uniforms.hardWall.value === hardWall) return;
+    uploaded = traced = located = lit = sliced = false;
+    stats = null;
+    uniforms.hardWall.value = hardWall;
+    if (hardWall && !wallField) {
+      wallField = new THREE.Data3DTexture(new Uint16Array(4 * grid ** 3), grid, grid, grid);
+      wallField.type = THREE.HalfFloatType;
+      wallField.minFilter = wallField.magFilter = THREE.LinearFilter;
+      wallField.wrapS = wallField.wrapT = wallField.wrapR = THREE.ClampToEdgeWrapping;
+    }
+    uniforms.field.value = hardWall ? wallField : field;
+    uniforms.cell.value = L / (hardWall ? grid : n);
+    uniforms.offset.value = !hardWall && reconstruction ? 0.25 / grid : 0;
   }
   return {
     mesh,
@@ -395,8 +472,16 @@ export function createVolume(grid, L) {
       uniforms.screenNormal.value = V && Number.isFinite(screen) && Math.abs(screen) <= L / 2
         ? 'xyz'.indexOf(normal) : -1;
       uniforms.screenPosition.value = uniforms.screenNormal.value < 0 ? 0 : screen / L + 0.5;
+      if (uniforms.hardWall.value && V !== mask) {
+        uploaded = traced = located = lit = sliced = false;
+        stats = null;
+      }
+      mask = V;
       bars = V ? sampledBars(V, grid, normal) : [];
+      uniforms.barCount.value = bars.length;
       bars.forEach(({ lo, hi }, i) => {
+        uniforms.barLo.value[i].set(...lo);
+        uniforms.barHi.value[i].set(...hi);
         if (!blocks[i]) {
           wall ??= wallMaterial(uniforms);
           const block = new THREE.Mesh(mesh.geometry, wall);
@@ -409,7 +494,9 @@ export function createVolume(grid, L) {
       });
       displayWall();
     },
-    setDisplay({ mode, densityScale, showPhase, section = 0, axis = 'z', fraction, contours, current }) {
+    setDisplay({ mode, densityScale, showPhase, section = 0, axis = 'z', fraction, contours, current, clip,
+      hardWall = false, wallCurrent: currentOperator }) {
+      boundary(hardWall, currentOperator);
       const standalone = mode === 'current';
       mesh.visible = mode !== 'points';
       material.visible = !standalone;
@@ -421,12 +508,16 @@ export function createVolume(grid, L) {
       if (axisIndex !== uniforms.axis.value || section !== uniforms.section.value) sliced = false;
       uniforms.axis.value = axisIndex;
       uniforms.section.value = section;
+      uniforms.clipAxis.value = clip && (mode === 'volume' || mode === 'surface') ? 'xyz'.indexOf(clip.axis) : -1;
+      uniforms.cutOffset.value = clip?.offset ?? 0;
+      uniforms.cutFlip.value = clip?.flip ?? false;
       modeName = mode;
       displayWall();
       uniforms.fraction.value = fraction;
       uniforms.phaseEnabled.value = showPhase;
       uniforms.exposure.value = densityScale;
-      if (mode === 'slice' && !sampler) {
+      if (mode === 'slice' && hardWall) wallSampler ??= createWallSection(grid);
+      if (mode === 'slice' && !hardWall && !sampler) {
         sampler = createSectionSampler(grid);
         const pixels = new Uint16Array(4 * sampler.size ** 2);
         const plane = new THREE.DataTexture(pixels, sampler.size, sampler.size, THREE.RGBAFormat, THREE.HalfFloatType);
@@ -435,7 +526,7 @@ export function createVolume(grid, L) {
         uniforms.plane.value = plane;
       }
 
-      const showLines = standalone || (mode === 'volume' && current);
+      const showLines = standalone || (mode === 'volume' && current && uniforms.clipAxis.value < 0);
       if (showLines && !flow) {
         flow = createFlow(grid, L, uniforms);
         mesh.add(flow.lines);
@@ -455,10 +546,13 @@ export function createVolume(grid, L) {
       const axis = uniforms.axis.value;
       const u = axis === 0 ? point.y : point.x;
       const v = axis === 2 ? point.y : point.z;
-      const { real, imaginary } = sampler.sample(u / L, v / L);
-      const density = real ** 2 + imaginary ** 2;
+      const probe = uniforms.hardWall.value ? wallSampler : sampler;
+      const sample = probe.sample(u / L, v / L);
+      const { real, imaginary } = sample;
+      const amplitude2 = real ** 2 + imaginary ** 2;
+      const density = sample.density ?? amplitude2;
       // Phase is undefined at a node. Suppress round-off there as well.
-      const phase = density > stats.peak * 1e-12 ? Math.atan2(imaginary, real) : null;
+      const phase = amplitude2 > stats.peak * 1e-12 ? Math.atan2(imaginary, real) : null;
       return { density, phase };
     },
     update(real, imaginary, changed = true) {
@@ -466,22 +560,30 @@ export function createVolume(grid, L) {
         uploaded = traced = located = lit = sliced = false;
         stats = null;
       }
-      const needsField = mesh.visible && !uniforms.slice.value;
-      const displayRe = reconstruction?.real ?? real, displayIm = reconstruction?.imaginary ?? imaginary;
-      const needsLight = needsField && !lit && (uniforms.contours.value || uniforms.surface.value);
-      if ((needsField && !uploaded) || needsLight) field.needsUpdate = true;
+      const bounded = uniforms.hardWall.value;
+      const texture = uniforms.field.value;
+      const samples = bounded ? grid : n;
+      const spacing = L / samples;
+      const interp = bounded ? null : reconstruction;
+      const needsField = mesh.visible && (!uniforms.slice.value || bounded);
+      const displayRe = interp?.real ?? real, displayIm = interp?.imaginary ?? imaginary;
+      const needsLight = needsField && !uniforms.slice.value && !lit && (uniforms.contours.value || uniforms.surface.value);
+      if ((needsField && !uploaded) || needsLight) texture.needsUpdate = true;
       if (needsField && !uploaded) {
-        reconstruction?.update(real, imaginary);
-        const measured = writeField(data, displayRe, displayIm, L / n);
+        interp?.update(real, imaginary);
+        const measured = writeField(texture.image.data, displayRe, displayIm, spacing, bounded ? mask : null);
         uniforms.peak.value = measured.peak;
         uploaded = true;
-        if (!reconstruction) stats = measured;
+        if (!interp && !bounded) stats = measured;
       }
       if (needsLight) {
-        lightDepth(data, n, L / n, previous);
+        lightDepth(texture.image.data, samples, spacing, previous);
         lit = true;
       }
-      if (uniforms.slice.value && !sliced) {
+      if (uniforms.slice.value && !sliced && bounded) {
+        uniforms.planePeak.value = wallSampler.update(real, imaginary, 'xyz'[uniforms.axis.value], uniforms.section.value, bars, mask);
+        sliced = true;
+      } else if (uniforms.slice.value && !sliced) {
         sampler.update(real, imaginary, 'xyz'[uniforms.axis.value], uniforms.section.value);
         const plane = uniforms.plane.value;
         uniforms.planePeak.value = writeField(plane.image.data, sampler.real, sampler.imaginary, 1).peak;
@@ -497,7 +599,7 @@ export function createVolume(grid, L) {
         stats = { peak, probability: calculateNorm(real, imaginary, (L / grid) ** 3) };
       }
       if (flow?.lines.visible && !traced) {
-        stats.currentVertices = flow.update(real, imaginary);
+        stats.currentVertices = flow.update(real, imaginary, bounded, wallCurrent);
         traced = true;
       }
       if (cores?.mesh.visible && !located) {
@@ -515,6 +617,7 @@ export function createVolume(grid, L) {
       mesh.geometry.dispose();
       material.dispose();
       field.dispose();
+      wallField?.dispose();
       uniforms.plane.value?.dispose();
       wall?.dispose();
     },

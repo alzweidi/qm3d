@@ -41,6 +41,8 @@ export function createCurrentLines(n, L, count = 512, segments = 24) {
   const planes = new Float64Array(n);
   const cdf = new Float64Array(n + 1);
   const current = createSpectralCurrent(n, L);
+  let confined = false;
+  const cell = i => confined ? Math.max(0, Math.min(n-1, i)) : i & mask;
 
   // Form m j = Im(conj(ψ) ∇ψ) before interpolation. Unit tangents cancel m.
   function prepare(real, imag) {
@@ -62,7 +64,7 @@ export function createCurrentLines(n, L, count = 512, segments = 24) {
       }
       planes[z] = plane;
     }
-    if (peak > 0) {
+    if (peak > 0 && !confined) {
       for (let a = 0; a < n; a++) {
         for (let b = 0; b < n; b++) {
           current(real, imag, a*stride + b*n, 1, jx);
@@ -77,8 +79,8 @@ export function createCurrentLines(n, L, count = 512, segments = 24) {
   // Invert a conditional cumulative distribution along one axis. Bilinearly
   // interpolate adjacent rows so seeds can cross cell boundaries smoothly.
   function quantile(mass, q, y = 0, z = 0) {
-    const y0 = (Math.floor(y) & mask) * n, y1 = (Math.ceil(y) & mask) * n;
-    const z0 = (Math.floor(z) & mask) * stride, z1 = (Math.ceil(z) & mask) * stride;
+    const y0 = cell(Math.floor(y)) * n, y1 = cell(Math.ceil(y)) * n;
+    const z0 = cell(Math.floor(z)) * stride, z1 = cell(Math.ceil(z)) * stride;
     const v = y - Math.floor(y), w = z - Math.floor(z);
     for (let i = 0; i < n; i++) {
       const a = (1-v) * mass[z0+y0+i] + v * mass[z0+y1+i];
@@ -97,17 +99,20 @@ export function createCurrentLines(n, L, count = 512, segments = 24) {
   const middle = Math.floor(segments / 2);
   let tx, ty, tz;
 
-  function update(real, imag) {
+  function update(real, imag, hardWall = false, wallCurrent) {
+    confined = hardWall;
     const peak = prepare(real, imag);
     if (!(peak > 0)) return 0;
+    const excluded = confined && wallCurrent(real, imag, jx, jy, jz);
 
     function sample(x, y, z, index = -1) {
       if (x < -0.5 || y < -0.5 || z < -0.5 || x > n-0.5 || y > n-0.5 || z > n-0.5) return false;
+      if (excluded && excluded[cell(Math.round(x)) + n*cell(Math.round(y)) + stride*cell(Math.round(z))]) return false;
       const X = Math.floor(x), Y = Math.floor(y), Z = Math.floor(z);
       const u = x - X, v = y - Y, w = z - Z;
-      const x0 = X & mask, x1 = (X+1) & mask;
-      const y0 = (Y & mask) * n, y1 = ((Y+1) & mask) * n;
-      const z0 = (Z & mask) * stride, z1 = ((Z+1) & mask) * stride;
+      const x0 = cell(X), x1 = cell(X+1);
+      const y0 = cell(Y) * n, y1 = cell(Y+1) * n;
+      const z0 = cell(Z) * stride, z1 = cell(Z+1) * stride;
       function interpolate(a) {
         const b = (1-v) * ((1-u) * a[z0+y0+x0] + u * a[z0+y0+x1])
           + v * ((1-u) * a[z0+y1+x0] + u * a[z0+y1+x1]);

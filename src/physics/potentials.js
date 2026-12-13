@@ -65,7 +65,7 @@ export const potentialModels = [
   {
     id: 'gaussian', name: 'gaussian', formula: 'V = A exp(−r² / (2σ²))',
     description: 'positive amplitude creates a smooth hill. negative amplitude creates a well.',
-    params: [slider('amplitude', 'peak energy', -20, 20, 0.25, 5), slider('sigma', 'spread σ', 0.25, 4, 0.05, 1)],
+    params: [slider('amplitude', 'peak energy', -20, 20, 0.01, 5), slider('sigma', 'spread σ', 0.25, 4, 0.05, 1)],
     create: ({ amplitude, sigma }) => (x, y, z) => amplitude * Math.exp(-(x*x + y*y + z*z) / (2*sigma*sigma)),
   },
   {

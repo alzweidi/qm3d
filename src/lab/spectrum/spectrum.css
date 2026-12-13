@@ -1,0 +1,107 @@
+.spectrum > :first-child { container-type: inline-size; }
+.spectrum-between, .spectrum-actions {
+  display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 5px;
+}
+.spectrum-between { color: var(--muted); font: 11.5px var(--mono); }
+.spectrum-between strong { color: var(--ink); font-weight: 500; }
+.spectrum-between .lab-heading { font-family: "Geist Variable", sans-serif; color: var(--ink); }
+.spectrum-empty {
+  min-height: 285px; padding: 24px; display: grid; place-items: center; align-content: center;
+  gap: 20px; color: var(--soft); text-align: center;
+}
+.spectrum-empty progress { width: 65%; height: 4px; accent-color: var(--accent); }
+.spectrum-plots {
+  display: grid; grid-template-columns: minmax(0,1fr) minmax(0,.94fr); gap: 26px;
+  padding: clamp(14px,3cqw,24px);
+}
+.spectrum-preview, .spectrum-levels { display: grid; grid-template-columns: minmax(0,1fr); }
+.spectrum-preview canvas {
+  width: min(100%, 292px); border: 1px solid #212327; margin: 15px auto 12px; border-radius: 4px;
+}
+.spectrum-preview i, .spectrum-preview b { color: #79aeff; font: 15px var(--mono); }
+.spectrum-preview b { color: var(--accent); }
+.spectrum-levels { grid-template-rows: auto minmax(132px,1fr) auto; }
+.spectrum-chart {
+  position: relative; display: flex; margin: 26px 0 44px;
+  background: repeating-linear-gradient(to bottom, #26272c 0 1px, transparent 1px 25%);
+  border-bottom: 1px solid #26272c;
+}
+.spectrum-scale {
+  display: flex; flex-direction: column; justify-content: space-between; flex-shrink: 0; margin: -7px 8px -7px 0;
+  color: var(--muted); font: 11px var(--mono);
+}
+.spectrum-scale span:only-child { margin-top: auto; }
+.spectrum-chart button {
+  flex: 1; min-width: 0; position: relative; color: var(--muted); font: 12px var(--mono);
+}
+.spectrum-chart button:hover, .spectrum-chart button[aria-pressed=true] {
+  background: #dbfc700b; color: var(--accent);
+}
+.spectrum-chart button span { position: absolute; width: 86%; height: 3px; border-radius: 2px; background: currentColor; transform: translateY(50%); }
+.spectrum-chart button small { position: absolute; bottom: -25px; font-size: inherit; }
+.spectrum-reading { display: grid; gap: 10px; border-top: 1px solid var(--line); padding: 17px 0 5px; }
+.spectrum-actions { align-items: center; gap: 14px; margin-block: 18px; }
+.spectrum-actions label { display: flex; align-items: center; gap: 8px; color: var(--soft); font-size: 13px; }
+.spectrum-actions button { margin-left: auto; }
+.spectrum-warn { color: #f2b584; }
+.spectrum-trace { display: grid; gap: 10px; padding: 15px 0; border-block: 1px solid var(--line); }
+.spectrum-trace svg { width: 100%; height: 72px; }
+.spectrum-table {
+  --state-columns: 48px minmax(104px,1.5fr) minmax(68px,1fr);
+  display: grid; color: var(--soft); font: 12px var(--mono); margin-bottom: 12px;
+}
+.spectrum-line {
+  display: grid; grid-template-columns: var(--state-columns); align-items: center; min-height: 38px;
+  border-top: 1px solid var(--line);
+}
+.spectrum-line:first-child { color: var(--muted); }
+.spectrum-line button {
+  grid-column: 1 / 4; text-align: left; display: grid; grid-template-columns: subgrid; gap: 0; min-height: 38px;
+}
+.spectrum-line button:hover { color: white; }
+.spectrum-line button[aria-pressed=true] { color: var(--accent); }
+.spectrum-table[data-mix=true] .spectrum-line {
+  grid-template-columns: var(--state-columns) minmax(118px,1.6fr) minmax(118px,1.6fr) 53px;
+}
+.spectrum-line label { display: grid; grid-template-columns: minmax(0,1fr) 50px; align-items: center; gap: 9px; }
+.spectrum-line > :last-child:not(button) { text-align: right; }
+@container (max-width: 625px) {
+  .spectrum-table[data-mix=true] .spectrum-line {
+    grid-template-columns: var(--state-columns); padding-block: 5px;
+  }
+  .spectrum-table[data-mix=true] .spectrum-line label:first-of-type { grid-column: 1 / 3; }
+  .spectrum-table[data-mix=true] .spectrum-line label:last-of-type { grid-column: 1 / 3; }
+  .spectrum-table[data-mix=true] .spectrum-line:first-child > span:nth-child(4),
+  .spectrum-table[data-mix=true] .spectrum-line:first-child > span:nth-child(5) { display: none; }
+  .spectrum-table[data-mix=true] .spectrum-line:first-child > span:last-child { grid-column: 3; }
+  .spectrum-line label { grid-template-columns: 37px minmax(0,1fr) 46px; min-height: 30px; }
+  .spectrum-line label::before { content: 'amp'; color: var(--muted); }
+  .spectrum-line label:last-of-type::before { content: 'phase'; }
+}
+@container (max-width: 520px) {
+  .spectrum-plots { grid-template-columns: minmax(0,1fr); gap: 18px; }
+  .spectrum-levels { grid-template-rows: auto 158px auto; }
+  .spectrum-preview canvas { width: min(100%, 226px); }
+  .spectrum-between:has(.lab-heading) { align-items: baseline; padding-bottom: 12px; }
+  .spectrum-between .lab-heading { margin-bottom: 0; }
+}
+.spectrum-preview { align-content: start; }
+.spectrum-preview > .spectrum-between:first-child { align-items: center; }
+.spectrum-view { display: flex; gap: 8px; }
+.spectrum-view button { font: 12px var(--mono); color: var(--muted); }
+.spectrum-view button[aria-pressed=true] { color: var(--accent); }
+.spectrum-nodes {
+  position: relative; display: grid; align-items: center; justify-items: center;
+  width: min(100%, 292px); aspect-ratio: 1; margin: 15px auto 12px;
+}
+.spectrum-nodes > div { width: 100%; }
+.spectrum-nodes canvas { display: block; cursor: grab; width: 100%; height: auto; margin: 0; }
+.spectrum-nodes canvas:active { cursor: grabbing; }
+.spectrum-nodes > span {
+  position: absolute; color: var(--soft); padding: 8px; background: #0b0c0ee8; font: 12px var(--mono); pointer-events: none;
+}
+.spectrum-nodes:has(canvas) .spectrum-gl-error, .spectrum-nodes:not(:has(canvas)) .spectrum-gl-error ~ span { display: none; }
+@container (max-width: 520px) {
+  .spectrum-nodes { width: min(100%, 226px); }
+}
+.spectrum-caution { margin-top: 15px; }

@@ -1,5 +1,66 @@
 import { fft1d } from '../physics/fft.js';
 
+// Dirichlet sections use the native cell centres, with exactly zero
+// amplitude at the box faces and on every excluded cell face. Keep the
+// probe in solver precision. The shader evaluates the same interpolation.
+export function createWallSection(n) {
+  let real, imaginary, depth, axis, bars, mask;
+  const index = new Int32Array(3), fraction = new Float64Array(3);
+  const point = new Float64Array(3);
+  function sample(u, v) {
+    point[axis] = depth;
+    point[axis === 0 ? 1 : 0] = (u + 0.5) * n;
+    point[axis === 2 ? 1 : 2] = (v + 0.5) * n;
+    let amplitude = 1;
+    for (let d = 0; d < 3; d++) {
+      const x = point[d];
+      if (x <= 0 || x >= n) return { real: 0, imaginary: 0, density: 0 };
+      amplitude *= Math.min(1, 2*x, 2*(n-x));
+      const s = Math.max(0, Math.min(n - 1, x - 0.5));
+      index[d] = Math.min(n - 2, Math.floor(s));
+      fraction[d] = s - index[d];
+    }
+    for (const { lo, hi } of bars) {
+      let distance = 0;
+      for (let d = 0; d < 3; d++) distance = Math.max(distance, lo[d] - point[d], point[d] - hi[d]);
+      if (distance <= 0) return { real: 0, imaginary: 0, density: 0 };
+      amplitude *= Math.min(1, 2*distance);
+    }
+    // Average only the available neighbours before applying the ramp.
+    // The last half-cell must reach zero at the face, not one centre later.
+    const base = index[0] + n * (index[1] + n * index[2]);
+    let weight = 0, a = 0, b = 0, density = 0;
+    for (let k = 0; k < 8; k++) {
+      const x = k & 1, y = (k >> 1) & 1, z = k >> 2;
+      const i = base + x + n * (y + n*z);
+      if (mask?.[i]) continue;
+      const w = (x ? fraction[0] : 1 - fraction[0]) * (y ? fraction[1] : 1 - fraction[1])
+        * (z ? fraction[2] : 1 - fraction[2]);
+      weight += w;
+      a += w * real[i];
+      b += w * imaginary[i];
+      density += w * (real[i] ** 2 + imaginary[i] ** 2);
+    }
+    const scale = weight ? amplitude / weight : 0;
+    return { real: a * scale, imaginary: b * scale, density: density * amplitude * scale };
+  }
+  function update(re, im, normal, section, blocks = [], excluded = null) {
+    real = re;
+    imaginary = im;
+    axis = 'xyz'.indexOf(normal);
+    depth = (section + 0.5) * n;
+    bars = blocks;
+    mask = excluded;
+    let peak = 0;
+    for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) {
+      const p = sample((x + 0.5) / n - 0.5, (y + 0.5) / n - 0.5);
+      peak = Math.max(peak, p.density);
+    }
+    return peak;
+  }
+  return { sample, update };
+}
+
 // Restrict the periodic complex wave to a plane before upsampling it. Both
 // grids are cell-centred, with coordinates measured in fractions of the box.
 export function createSectionSampler(n, size = 256) {

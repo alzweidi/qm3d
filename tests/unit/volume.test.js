@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { DataUtils } from 'three';
+import { ClampToEdgeWrapping, DataUtils, RepeatWrapping } from 'three';
 import { createVolume, probabilityAbove, writeField } from '../../src/rendering/volume.js';
 import { calculateNorm, createCoordinateArray } from '../../src/physics/quantum.js';
 import { buildPotential } from '../../src/physics/potentials.js';
@@ -151,6 +151,89 @@ describe('field rendering', () => {
 });
 
 describe('sampled slit wall', () => {
+  it('preserves constant density across rapid phase rotation and suppresses an undefined phase', () => {
+    const n = 32, volume = createVolume(n, 1);
+    const angle = i => 2*Math.PI*(n/2-1)*(i % n)/n;
+    const re = Float64Array.from({ length: n**3 }, (_, i) => Math.cos(angle(i)));
+    const im = re.map((_, i) => Math.sin(angle(i)));
+    volume.setDisplay({ mode: 'slice', axis: 'z', hardWall: true });
+    volume.update(re, im);
+    for (let i = 0; i <= 100; i++) {
+      expect(volume.sampleSection({ x: (i-50)/125, y: 0, z: 0 }).density).toBeCloseTo(1, 14);
+    }
+    volume.update(re.map((_, i) => (-1) ** (i % n)), im.fill(0));
+    expect(volume.sampleSection({ x: 0, y: 0, z: 0 })).toEqual({ density: 1, phase: null });
+    volume.dispose();
+  });
+
+  it('switches from Fourier reconstruction to native Dirichlet samples and back on an unchanged field', () => {
+    const n = 32, L = 4;
+    const volume = createVolume(n, L);
+    const re = new Float64Array(n**3).fill(1), im = new Float64Array(n**3);
+    const { field, offset, cell, planePeak } = volume.mesh.material.uniforms;
+    const options = { mode: 'slice', axis: 'z', section: 0 };
+    const edge = { x: L / 2, y: 0, z: 0 };
+    volume.setDisplay(options);
+    volume.update(re, im);
+    const periodic = field.value;
+    expect(periodic.image.width).toBe(2*n);
+    expect(volume.sampleSection(edge).density).toBeCloseTo(1, 6);
+    volume.setDisplay({ ...options, hardWall: true });
+    volume.setWall(null);
+    const bounded = field.value;
+    expect(bounded.image.width).toBe(n);
+    expect([bounded.wrapS, bounded.wrapT, bounded.wrapR]).toEqual(Array(3).fill(ClampToEdgeWrapping));
+    expect(offset.value).toBe(0);
+    expect(cell.value).toBe(L / n);
+    expect(volume.update(re, im, false).probability).toBe(L**3);
+    expect(planePeak.value).toBe(1);
+    expect(volume.sampleSection(edge)).toEqual({ density: 0, phase: null });
+    volume.setDisplay({ ...options, hardWall: true, section: 0.5 });
+    volume.update(re, im, false);
+    expect(planePeak.value).toBe(0);
+    expect(bounded.version).toBe(1);
+    volume.setDisplay(options);
+    volume.update(re, im, false);
+    expect(field.value).toBe(periodic);
+    expect(field.value.wrapS).toBe(RepeatWrapping);
+    expect(offset.value).toBe(0.25/n);
+    expect(volume.sampleSection(edge).density).toBeCloseTo(1, 6);
+    const release = vi.spyOn(bounded, 'dispose');
+    volume.dispose();
+    expect(release).toHaveBeenCalledOnce();
+  });
+
+  it.each(['x', 'y', 'z'])('shows precisely the excluded cells in a %s-facing Dirichlet slab', axis => {
+    const n = 64, L = 16, q = 'xyz'.indexOf(axis), u = (q+1) % 3;
+    const volume = createVolume(n, L);
+    const { field, barCount, barLo, barHi } = volume.mesh.material.uniforms;
+    const coord = createCoordinateArray(n, L), mask = new Float64Array(n ** 3);
+    buildPotential(mask, coord, 'doubleSlit', { axis, height: 1, openings: 'both', width: 1, slitWidth: 1, gap: 2 });
+    const re = new Float64Array(n ** 3).fill(1), im = new Float64Array(n ** 3);
+    const point = (a, b) => ({ x: 0, y: 0, z: 0, [axis]: a, ['xyz'[u]]: b });
+    const options = { mode: 'slice', axis: 'xyz'[(q+2) % 3], hardWall: true };
+    volume.setDisplay(options);
+    volume.setWall(mask, axis);
+    volume.update(re, im);
+    expect(barCount.value).toBe(3);
+    expect(barLo.value[1].getComponent(q)).toBe(30);
+    expect(barHi.value[1].getComponent(q)).toBe(34);
+    const packed = field.value.image.data;
+    expect(mask.every((w, i) => w ? packed[4*i] === 0 && packed[4*i+1] === 0 : packed[4*i] !== 0)).toBe(true);
+    expect(volume.sampleSection(point(0, 0))).toEqual({ density: 0, phase: null });
+    expect(volume.sampleSection(point(0, 1.5))).toEqual({ density: 1, phase: 0 });
+    expect(volume.sampleSection(point(0.5, 0))).toEqual({ density: 0, phase: null });
+    expect(volume.sampleSection(point(0.5625, 0))).toEqual({ density: 0.25, phase: 0 });
+    volume.setDisplay({ ...options, axis, section: 0.5/L });
+    volume.update(re, im, false);
+    expect(volume.mesh.children.filter(block => block.visible)).toHaveLength(3);
+    expect(volume.sampleSection(point(0.5, 0)).density).toBe(0);
+    volume.setDisplay({ ...options, mode: 'volume' });
+    volume.update(re, im, false);
+    expect(field.value.wrapS).toBe(ClampToEdgeWrapping);
+    expect(mask.every((w, i) => !w || packed[4*i] === 0)).toBe(true);
+    volume.dispose();
+  });
   it.each(['x', 'y', 'z'])('matches every native cell for a shifted wall normal to %s', axis => {
     const n = 32, L = 10;
     const coord = createCoordinateArray(n, L);

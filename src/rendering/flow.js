@@ -117,8 +117,8 @@ export function createFlow(n, L, volumeUniforms) {
     setIsolated(enabled) {
       isolated.value = enabled;
     },
-    update(real, imaginary) {
-      const count = paths.update(real, imaginary);
+    update(real, imaginary, hardWall, wallCurrent) {
+      const count = paths.update(real, imaginary, hardWall, wallCurrent);
       upload(count);
       return count;
     },

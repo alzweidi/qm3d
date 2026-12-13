@@ -1,0 +1,61 @@
+.spin-switch { display: flex; flex-wrap: wrap; gap: 7px; margin-bottom: 10px; }
+.spin-lab > .lab-note { margin-bottom: 22px; }
+.spin-stage { container: spin / inline-size; }
+.spin-results { display: flex; flex-wrap: wrap; gap: 13px 28px; margin: 16px 0; }
+.spin-results dt { color: var(--muted); font-size: 12px; }
+.spin-results dd { color: var(--ink); font: 13px var(--mono); margin-top: 4px; }
+.spin-formula {
+  font: 12px/1.75 var(--mono); color: var(--soft); white-space: pre-wrap;
+  padding-top: 14px; border-top: 1px solid var(--line); margin-bottom: 8px;
+}
+.spin-composite {
+  display: grid; grid-template-columns: 56% 44%; align-items: center;
+  padding: clamp(10px, 2cqw, 20px); justify-items: center;
+}
+.spin-stage svg { width: 100%; font: 13px var(--mono); }
+.spin-composite > svg { max-width: 396px; }
+.spin-companion {
+  display: grid; gap: 22px; padding: 16px clamp(10px, 4cqw, 30px); width: 100%;
+  border-left: 1px solid var(--line); font-size: 13px;
+}
+.spin-companion > svg { max-width: 240px; }
+.spin-bars { display: grid; gap: 14px; }
+.spin-bars > div > div:first-child { display: flex; justify-content: space-between; font: 12px var(--mono); color: var(--soft); }
+.spin-track { margin-top: 7px; height: 4px; background: #27292d; border-radius: 4px; }
+.spin-track div { background: var(--accent); height: 100%; border-radius: inherit; }
+.spin-legend { display: flex; flex-wrap: wrap; gap: 6px 14px; color: var(--muted); font-size: 12px; }
+.spin-legend span { display: flex; align-items: center; gap: 6px; }
+.spin-legend span::before { content: ""; height: 7px; width: 7px; background: white; border-radius: 50%; }
+.spin-legend span:first-child::before { background: var(--accent); }
+.spin-legend span:nth-child(2)::before { background: #90bbff; }
+.spin-beam { padding: 16px 3% 12px; }
+.spin-beam svg { max-height: 340px; font-size: 12px; margin: auto; }
+.spin-beam .spin-legend { justify-content: flex-end; }
+.spin-matrix {
+  width: 95%; table-layout: fixed; border-spacing: 4px; border-collapse: separate;
+  text-align: center; font: clamp(10px, 1.7cqw, 13px)/1.4 var(--mono);
+}
+.spin-matrix th { color: var(--muted); font-weight: 400; }
+.spin-matrix th:first-child { width: 8%; }
+.spin-matrix td { height: clamp(45px, 8cqw, 68px); letter-spacing: -.032em; border-radius: 4px; }
+.spin-matrix td span { color: #808288; }
+@container spin (max-width: 580px) {
+  .spin-composite { grid-template-columns: minmax(0, 1fr); padding: 12px; }
+  .spin-composite > svg { max-height: 265px; }
+  .spin-companion { border-top: 1px solid var(--line); border-left: 0; gap: 11px; margin-top: 12px; padding: 12px 6px 4px; }
+  .spin-bars { display: flex; flex-wrap: wrap; gap: 12px; }
+  .spin-bars > div { flex: 1 1 90px; }
+  .spin-companion > svg { justify-self: center; }
+  .spin-matrix { max-width: 330px; width: 100%; }
+  .spin-results { gap: 10px 18px; }
+  .spin-results dd { font-size: 12px; }
+}
+@media (max-width: 520px) {
+  .spin-switch { display: grid; grid-template-columns: 1fr 1fr; }
+}
+.spin-stage.lab-column .lab-heading, .spin-pulse-stats { margin: 0; }
+.spin-stage.lab-column .spin-beam svg { max-height: 260px; }
+.spin-stage.lab-column .spin-beam { padding: 14px 3% 8px; }
+@media (max-width: 520px) {
+  .spin-switch > button:last-child:nth-child(odd) { grid-column: 1 / -1; }
+}

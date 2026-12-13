@@ -1,7 +1,58 @@
 import { describe, expect, it } from 'vitest';
 import { createCoordinateArray } from '../../src/physics/quantum.js';
-import { createSectionSampler } from '../../src/rendering/section.js';
+import { createSectionSampler, createWallSection } from '../../src/rendering/section.js';
 import { fillRandomPair } from '../utils/testUtils.js';
+
+describe('Dirichlet slices', () => {
+  it.each(['x', 'y', 'z'])('preserves a linear complex field in the interior and vanishes on all faces for a %s cut', normal => {
+    const n = 8, coord = createCoordinateArray(n, 1);
+    const re = new Float64Array(n**3), im = re.slice();
+    const value = (x, y, z) => 2 + x + 2*y - 3*z;
+    let i = 0;
+    for (const z of coord) for (const y of coord) for (const x of coord) {
+      re[i] = value(x, y, z);
+      im[i++] = value(-x, -y, -z);
+    }
+    const plane = createWallSection(n), axis = 'xyz'.indexOf(normal);
+    const depth = 0.123, u = 0.211, v = -0.061;
+    plane.update(re, im, normal, depth);
+    const p = [u, v];
+    p.splice(axis, 0, depth);
+    expect(plane.sample(u, v).real).toBeCloseTo(value(...p), 14);
+    expect(plane.sample(u, v).imaginary).toBeCloseTo(value(...p.map(a => -a)), 14);
+    for (const side of [-1, 1]) {
+      const face = side * 0.5, centre = side * (0.5 - 0.5/n);
+      expect(plane.sample(face, v)).toEqual({ real: 0, imaginary: 0, density: 0 });
+      expect(plane.sample(u, face)).toEqual({ real: 0, imaginary: 0, density: 0 });
+      expect(plane.sample((face+centre)/2, v).real).toBeCloseTo(plane.sample(centre, v).real / 2, 14);
+      expect(plane.update(re, im, normal, face)).toBe(0);
+      expect(plane.sample(u, v)).toEqual({ real: 0, imaginary: 0, density: 0 });
+      plane.update(re, im, normal, depth);
+    }
+  });
+
+  it('has no periodic image of an edge packet and no projected amplitude inside a bar', () => {
+    const n = 8, plane = createWallSection(n);
+    const re = Float64Array.from({ length: n**3 }, (_, i) => i % n === 0 ? 2 : 0);
+    const im = re.map(a => -a);
+    plane.update(re, im, 'z', 0);
+    expect(plane.sample(0.49, 0)).toEqual({ real: 0, imaginary: 0, density: 0 });
+    expect(plane.sample(-0.5 + 0.25/n, 0)).toEqual({ real: 1, imaginary: -1, density: 2 });
+    const bars = [{ lo: [3, 0, 0], hi: [5, 4, 8] }];
+    const mask = re.map((_, i) => +(i % n >= 3 && i % n < 5 && Math.floor(i/n) % n < 4));
+    // Deliberately feed stale, nonzero blocked samples. The mask must also
+    // exclude them from the interpolation next to the bar.
+    plane.update(re.fill(2), im.fill(-2), 'z', 0, bars, mask);
+    for (const x of [-1/n, 0, 1/n]) {
+      expect(plane.sample(x, -0.25)).toEqual({ real: 0, imaginary: 0, density: 0 });
+      expect(plane.sample(x, 0)).toEqual({ real: 0, imaginary: 0, density: 0 });
+      expect(plane.sample(x, 0.25/n)).toEqual({ real: 1, imaginary: -1, density: 2 });
+      expect(plane.sample(x, 0.5/n)).toEqual({ real: 2, imaginary: -2, density: 8 });
+    }
+    expect(plane.sample(-1.25/n, -0.25)).toEqual({ real: 1, imaginary: -1, density: 2 });
+    expect(plane.sample(-1.25/n, 0.25/n)).toEqual({ real: 1, imaginary: -1, density: 2 });
+  });
+});
 
 describe('spectral slices', () => {
   for (const n of [32, 64]) {

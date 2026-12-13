@@ -1,0 +1,12 @@
+.compare-pair { display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); gap: 12px; }
+.compare-plot { overflow: hidden; padding: 14px; }
+.compare-plot canvas, .compare-plot svg { width: 100%; cursor: crosshair; }
+.compare-plot canvas { margin: 10px auto; }
+.compare-plot svg { margin-top: 10px; }
+.compare-caption { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; color: var(--muted); font: 11px var(--mono); gap: 4px; }
+.compare-caption strong { color: var(--ink); font: 510 14px "Geist Variable", sans-serif; }
+@media (max-width: 520px) {
+  .compare-pair { gap: 6px; }
+  .compare-plot { padding: 8px; }
+  .compare-caption { font-size: 10px; }
+}

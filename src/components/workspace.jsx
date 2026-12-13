@@ -2,7 +2,7 @@ import { phaseStops } from '../rendering/shaders.js';
 import { useRef } from 'react';
 import {
   ArrowCounterClockwiseIcon, ArrowsInSimpleIcon, ArrowsOutSimpleIcon,
-  BookOpenIcon, CameraIcon, CameraRotateIcon, CaretDownIcon, StackIcon, CrosshairIcon, GithubLogoIcon, GridNineIcon, FrameCornersIcon,
+  FlaskIcon, BookOpenIcon, CameraIcon, CameraRotateIcon, CaretDownIcon, StackIcon, CrosshairIcon, GithubLogoIcon, GridNineIcon, FrameCornersIcon,
   MouseLeftClickIcon, MouseRightClickIcon, MouseScrollIcon, PauseIcon,
   PlayIcon, PlusIcon, RecordIcon, SkipForwardIcon, StopIcon, XIcon,
 } from '@phosphor-icons/react';
@@ -39,20 +39,27 @@ function Guide({ dialogRef }) {
         <h3>compare one and two slits</h3>
         <p>choose double slit and run double slit experiment. a broad packet approaches the wall from the left. the reflected part stays on the left and the transmitted part spreads out to the right. the run pauses at t = 1.75 while the fringes cross the dashed line.</p>
         <p>the screen reads instantaneous probability density integrated along the slits. choose one opening or close both, then run the experiment again for a comparison with the same beam. the wall has finite height and some probability can pass through. at later times the periodic edges can also return part of the wave.</p>
+        <p>choose run with hard wall for an impenetrable screen. the incident beam tapers to zero before it reaches the barrier. closing both openings gives exactly zero probability downstream. changing openings in this mode starts a new flight.</p>
         <p>choose custom formula to drive a trap. try 0.5*((x-sin(t))^2+y^2+z^2). r is the distance from the origin. use pi, sin, cos, tan, sinh, cosh, tanh, exp, log, sqrt, abs, min, max and step. step(u) equals 1 for u ≥ 0 and 0 otherwise.</p>
         <h3>measure the wave</h3>
         <p>observables gives the energy, mean position and momentum, and their standard deviations along each axis. the averages refer to the probability still in the box. near nyquist counts the share of momentum modes by probability within the outer 20% of any frequency axis.</p>
         <p>repeat an experiment on a finer grid and with half the time step. compare at the same t. sharp walls, narrow packets and strong driving need particular care. position and its uncertainty use ordinary box coordinates, so a wave crossing a periodic boundary can look very spread out.</p>
+        <h3>work in the lab</h3>
+        <p>open lab to pause and copy the current wave. switching tabs keeps your counts, settings and calculations until you close the lab or apply a result. notebook saves the paused simulator wave. to save a result, apply it first and reopen notebook.</p>
+        <p>the double slit chart and detector share the same far-field settings. the 3d preset uses a fixed wall and coherent beam. choose sample this screen to count detections from the actual 3d wave.</p>
+        <p>accuracy compares time steps and spatial grids. try one step with the 128³ reference, inspect the grid values and export the report. save the corresponding wave in notebook. use adaptive run to test the time step inside hard walls.</p>
+        <p>in spin &amp; pairs, 3d pulse separates two spin components of the paused wave. choose an analyser and keep one outcome to continue with its orbital. wave revival opens the selected instant in a reflecting cube. the double well and lattice release their amplitudes into free flight.</p>
+        <p>open playback to record recent states and scrub through time. playing from the past replaces the later frames. observables plots energy and uncertainty while it is open.</p>
         <h3>tune the solver</h3>
         <p>one nonrelativistic particle evolves under H = −∇²/(2m) + V with ħ = 1. strang splitting samples a changing potential at the midpoint. fourth-order yoshida splitting uses three steps and requires a static potential with absorption off.</p>
         <p>the grid spacing is Δx = L / N and the time step is Δt = scale × Δx². more steps per frame make time pass faster. changing grid size or domain reloads the last example.</p>
-        <p>the grid is periodic. the absorbing layer removes probability near each face and can reduce wraparound. some reflection and transmission remain possible. density scale changes only the view. press p for the frame profiler.</p>
+        <p>the default grid is periodic. absorption near each face reduces wraparound. the infinite box and hard slits use reflecting faces instead. density scale changes only the view. press p for the frame profiler.</p>
       </div>
     </dialog>
   );
 }
 
-export function Header({ isRecording, isCapturingShot, recTimeLabel, onCapture, onRecord }) {
+export function Header({ isRecording, isCapturingShot, recTimeLabel, onCapture, onRecord, openLab }) {
   const dialogRef = useRef(null);
   return (
     <header className="app-header">
@@ -62,6 +69,9 @@ export function Header({ isRecording, isCapturingShot, recTimeLabel, onCapture, 
       </h1>
       <span className="tagline">quantum wave simulator</span>
       <div className="header-tools">
+        <button onClick={openLab} className="open-lab" aria-label="open lab" disabled={isRecording} title={isRecording ? 'stop recording to open the lab' : 'pause and open the lab'}>
+          <FlaskIcon size={17} /><span>lab</span>
+        </button>
         <button disabled={isCapturingShot} onClick={onCapture} aria-label="screenshot" title="save screenshot">
           <CameraIcon size={18} /><span>{isCapturingShot ? 'saving…' : 'screenshot'}</span>
         </button>

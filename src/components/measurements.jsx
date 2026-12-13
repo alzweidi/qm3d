@@ -39,8 +39,8 @@ export function PotentialProfile({ profile }) {
               <button key={a} aria-label={'profile along ' + a} aria-pressed={cut === i} onClick={() => setCut(i)}>{a}</button>
             ))}
           </div>
-        ) : <span>V({axis}) · grid samples</span>}
-        <span>{number(lo)} … {number(hi)}</span>
+        ) : <span>{profile.mask ? 'wall mask · ' + axis : 'V(' + axis + ') · grid samples'}</span>}
+        <span>{profile.mask ? 'open 0 · solid 1' : number(lo) + ' … ' + number(hi)}</span>
       </div>
       <svg role="img" aria-label={'sampled potential along ' + axis} viewBox="0 0 280 48" preserveAspectRatio="none">
         <path d={'M0 ' + zero + 'H280 M140 0V48'} stroke="#44474c" strokeDasharray="2 4" />
@@ -80,7 +80,9 @@ export function Observables({ data }) {
     </table>
     <div className="readout"><span>near nyquist</span><span>{(100 * highK).toFixed(3)}%</span></div>
     {highK > 0.01 && <p className="physics-note caution">appreciable weight near the grid limit. try a finer grid and check convergence.</p>}
-    <p className="physics-note">at t = {data.time.toFixed(4)}, averaged over the remaining probability. positions use the fixed box. wrapping across a face can inflate Δx.</p>
+    <p className="physics-note">at t = {data.time.toFixed(4)}, averaged over the remaining probability. {data.hardWall
+      ? 'energy uses the hard-wall operator. momentum and near nyquist describe the fourier distribution on release.'
+      : 'positions use the fixed box. wrapping across a face can inflate Δx.'}</p>
   </>;
 }
 

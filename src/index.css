@@ -352,3 +352,19 @@ input[type=number]::-webkit-inner-spin-button, input[type=number]::-webkit-outer
 .slit-readout > :first-child { margin-bottom: 4px; flex-wrap: wrap; }
 .slit-readout svg { width: 100%; height: 68px; border-radius: 4px; background: #101113; }
 .slit-readout svg + .readout { margin-top: -5px; }
+
+.header-tools .open-lab { border: 1px solid #dbfc704f; background: #dbfc700a; color: var(--accent); }
+@media (max-width: 955px) { .tagline { display: none; } }
+@media (max-width: 780px) {
+  .header-tools .open-lab { width: auto; gap: 4px; padding-inline: 9px; }
+  .header-tools .open-lab span { display: inline; }
+}
+@media (max-width: 390px) {
+  .header-tools a { display: none; }
+  .header-tools .separator { display: none; }
+}
+.timeline-back { font-size: 13px; color: var(--accent); }
+.trends { display: grid; gap: 12px; padding-top: 8px; }
+.live-trace div { display: flex; justify-content: space-between; font-size: 12px; }
+.live-trace span { color: var(--muted); font: 11px var(--mono); }
+.live-trace svg { width: 100%; height: 40px; margin-top: 6px; background: #101113; }

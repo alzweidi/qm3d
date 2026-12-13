@@ -17,6 +17,8 @@ if the project is already installed, run `npm run dev` in its directory. open th
 
 ## getting around
 
+open **lab** in the header for the [experiment library, detector, spectrum, comparison, spin, compute, accuracy and notebook tools](./usage/lab.md).
+
 - click the wave name to load or restart an example. the selected potential stays in place.
 - drag to orbit, scroll to zoom and right-drag to pan. on a touchscreen, use one finger to orbit and two to zoom or pan.
 - press play or space to advance. pause and use step forward for one Δt at a time. the circular arrow in the playback bar clears ψ and resets the clock.
@@ -41,9 +43,15 @@ if the project is already installed, run `npm run dev` in its directory. open th
 
 the 64³ reference run uses L = 16, m = 1, Δt = 1/128 and 224 steps. the initial packet has centre (−3.5, 0, 0), standard deviations (0.85, 2, 1.2) and wave vector (4, 0, 0). the wall has height 30 and thickness 1. each slit is 1 wide, separated from the other by a solid strip of width 2. the absorber covers 24% per face with strength 8.
 
-in the [full-grid comparison](./tests/unit/slits.test.js), about 37.15% of the initial probability lies beyond the wall at the pause with both slits open. the closed-wall result is about 0.016%. these numbers describe the entire region x ≥ 0.5 at this time. a [finite barrier](https://qonticlab.rice.edu/notebooks/tunneling/) can transmit some probability. finite-grid error and periodic re-entry can also contribute. the closed run alone cannot isolate tunnelling.
+for an impenetrable barrier choose **run with hard wall**. switching the openings relaunches the beam. closed gives zero probability on the far side, and both open gives about 29.57% at t = 1.75. the outer faces also reflect, with an absorber inside them. see [validation and limits](./usage/validation.md#the-two-walls) for a finer grid comparison.
+
+for the finite wall, in the [full-grid comparison](./tests/unit/slits.test.js), about 37.15% of the initial probability lies beyond the wall at the pause with both slits open. the closed-wall result is about 0.016%. these numbers describe the entire region x ≥ 0.5 at this time. a [finite barrier](https://qonticlab.rice.edu/notebooks/tunneling/) can transmit some probability. finite-grid error and periodic re-entry can also contribute. the closed run alone cannot isolate tunnelling.
 
 ## scatter a packet
+
+to start with a beam mostly below a barrier, choose **lab → experiments → tunnelling**. the default incident energy is 1.5 and the barrier height is 5. about 0.050% of the initial probability moves forward with enough energy along x to reach or exceed that height. the graph shows transmission for one incident energy. **load in 3d** prepares a packet with a spread of energies at t = 0.
+
+to build your own scattering run, follow these steps.
 
 1. choose a 64³ grid and domain length 12. changing either reloads the last example, so do this before preparing the wave.
 2. clear ψ. choose **plane barrier** with axis x, height 4 and thickness 1. leave the barrier centred at the origin. use mass 1.
@@ -55,7 +63,7 @@ the packet contains a range of energies. density beyond a wall by itself cannot 
 
 ## drive a trap
 
-choose **custom formula** and apply `0.5*((x-sin(t))^2+y^2+z^2)`. at unit mass this moves a unit-frequency trap back and forth along x. select the x profile, play, and compare the minimum of the potential with the mean position. the drive can do work on the particle, so the total energy can change.
+choose **custom formula** and apply `0.5*((x-sin(t))^2+y^2+z^2)`. at unit mass this moves a unit-frequency trap back and forth along x. select the x profile, play, and compare the minimum of the potential with the mean position. the drive can do work on the particle, so the total energy can change. use **lab → accuracy** to compare time steps. an oscillation can look constant if every sample lands at the same point in its cycle. resolve the shortest drive period before interpreting the result.
 
 ## troubleshooting
 

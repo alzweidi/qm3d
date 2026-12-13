@@ -1,14 +1,15 @@
 // main quantum wave engine component
 // orchestrates physics simulation, rendering, and user interface
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Controls, { potentials, defaultModel } from './controls.jsx';
 import { Header, PhaseKey, Transport, ViewTools, WavePicker } from './workspace.jsx';
 import { seedWave } from '../initialStates.js';
 import { createVolume } from '../rendering/volume.js';
 import { attachProbe } from '../rendering/probe.js';
 import { runFFTSelfTests } from '../physics/fft.js';
-import { createCoordinateArray } from '../physics/quantum.js';
+import { createCoordinateArray, renormalize } from '../physics/quantum.js';
+import { confineIncident } from '../physics/walls.js';
 import { createEvolution, injectGaussian } from '../physics/evolution.js';
 import { prepareOscillator } from '../physics/oscillator.js';
 import { createObservables } from '../physics/observables.js';
@@ -30,6 +31,11 @@ import { setPhaseColouring } from '../rendering/shaders.js';
 import ProfilerHUD from '../profiler/ProfilerHUD.jsx';
 import { useProfilerEnabled } from '../profiler/store.js';
 
+import { createHistory, createPacer, resumeMetadata } from '../lab/history.js';
+
+const Lab = lazy(() => import('../lab/Lab.jsx'));
+const changedWall = Symbol('changed wall');
+
 function waveNumberLimits(dx) {
   const nyquist = Math.PI / dx;
   const targetPPW = 8;
@@ -49,6 +55,16 @@ export default function QuantumWaveEngine() {
   const { kMax, kDefault } = waveNumberLimits(dx);
   const [stepsPerFrame, setStepsPerFrame] = useState(1);
 
+  const [rate, setRate] = useState(0);
+  const [remember, setRemember] = useState(false);
+  const [timeline, setTimeline] = useState({ times: [], cursor: -1 });
+  const [history] = useState(() => createHistory());
+  const [trends, setTrends] = useState([]);
+  const [clip, setClip] = useState({ axis: 'off', offset: 0, flip: false });
+  const [lab, setLab] = useState(null);
+  const [revision, setRevision] = useState(0);
+  const [unitLength, setUnitLength] = useState(1);
+  const pendingStateRef = useRef(null);
   const [mass, setMass] = useState(1);
   const [order, setOrder] = useState(2);
   const [absorbing, setAbsorbing] = useState(true);
@@ -89,7 +105,7 @@ export default function QuantumWaveEngine() {
   const [models, setModels] = useState(() => Object.fromEntries(potentials.map(p => [p.id, defaultModel(p.id)])));
   const model = models[potential];
   const capWidth = absorbing && absorbFrac * N > 0.5 && absorbStrength > 0 ? absorbFrac : 0;
-  const effectiveOrder = model.dynamic || capWidth > 0 ? 2 : order;
+  const effectiveOrder = model.dynamic || model.hardWall || capWidth > 0 ? 2 : order;
   const [physicsError, setPhysicsError] = useState('');
   const [inspecting, setInspecting] = useState(false);
   const [measurements, setMeasurements] = useState(null);
@@ -128,6 +144,7 @@ export default function QuantumWaveEngine() {
 
   useEffect(() => {
     function onKey(event) {
+      if (lab) return;
       if (event.key === 'Escape' && !event.target.closest?.('dialog')) setExpanded(false);
       if (event.code !== 'Space' || event.repeat || event.altKey || event.metaKey || event.ctrlKey) return;
       if (event.target !== document.body) return;
@@ -136,7 +153,7 @@ export default function QuantumWaveEngine() {
     }
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [toggleRunning]);
+  }, [toggleRunning, lab]);
 
   const recTimeLabel = useMemo(() => {
     const s = recordElapsedSec;
@@ -178,6 +195,7 @@ export default function QuantumWaveEngine() {
         if (model.id === 'free') setProfile(null);
         else {
           const profile = sampleProfile(field, coord, model);
+          profile.mask = model.hardWall;
           if (slits) profile.warning = slitResolution(profile.values, coord, model);
           if (model.id === 'custom') {
             profile.time = time;
@@ -189,6 +207,11 @@ export default function QuantumWaveEngine() {
       }
       if (measure) {
         const data = measure(psiReRef.current, psiImRef.current, field, mass);
+        if (data && model.hardWall) {
+          data.hardWall = true;
+          data.energy = data.kinetic = evolution.kinetic(psiReRef.current, psiImRef.current);
+          data.potential = 0;
+        }
         if (data && !evolution.dynamic && !capWidth) {
           // Compare like with like. Reopening the panel, changing the
           // propagator or preparing a new wave starts a new interval.
@@ -199,7 +222,13 @@ export default function QuantumWaveEngine() {
           data.drift = data.energy - referenceRef.current.energy;
           data.since = referenceRef.current.time;
         } else referenceRef.current = null;
-        setMeasurements(data ? { ...data, time } : null);
+        const sample = data ? { ...data, time } : null;
+        setMeasurements(sample);
+        setTrends(previous => {
+          if (!sample) return [];
+          const earlier = previous.filter(v => v.evolution === evolution && v.time < time);
+          return [...earlier.slice(-149), { ...sample, evolution }];
+        });
       } else referenceRef.current = null;
     } catch (error) {
       setRunning(false);
@@ -211,7 +240,9 @@ export default function QuantumWaveEngine() {
 
   function changeModel(next) {
     setPhysicsError('');
-    setModels(previous => ({ ...previous, [next.id]: next }));
+    setModels(previous => ({
+      ...previous, ...(model.hardWall && { [model.id]: defaultModel(model.id) }), [next.id]: next,
+    }));
   }
 
   function applyFormula(source) {
@@ -287,6 +318,12 @@ export default function QuantumWaveEngine() {
   }, [N, L, coord, initialiseVisualisation]);
 
   // Apply the new slider bounds in the same render as the grid change.
+  function resizeGrid(nextN, nextL) {
+    if (N === nextN && L === nextL) return;
+    if (model.hardWall && model.id === 'doubleSlit') changeModel(defaultModel('doubleSlit'));
+    changeGrid(nextN, nextL);
+  }
+
   function changeGrid(nextN, nextL) {
     if (nextN === N && nextL === L) return;
     const next = waveNumberLimits(nextL / nextN);
@@ -309,12 +346,86 @@ export default function QuantumWaveEngine() {
     setK0z(clampK);
   }
 
-  function runSlits() {
+  // Keep the paused field separate from disposable worker buffers. Each tab
+  // starts from exactly the same full-precision wave and Hamiltonian.
+  function openLab(initialTab = 'experiments', detectorPlane = null) {
+    setRunning(false);
+    setFps(null);
+    const { camera, controls } = threeRef.current;
+    setLab({ initialTab, detectorPlane, snapshot: {
+      N, L, dtScale, dt, mass, order, absorbing, absorbFrac, absorbStrength, model,
+      real: psiReRef.current.slice(), imaginary: psiImRef.current.slice(), time: elapsedRef.current,
+      wave, initialWave: initialWaveRef.current, stepsPerFrame, rate, unitLength,
+      phase, widths, sigma, k0x, k0y, k0z, amp, x0, y0, z0,
+      mode, current, contours, section, axis, fraction, grid, densityScale, showPhase, clip,
+      camera: camera.position?.toArray(), target: controls.target?.toArray(),
+      remaining: flightRef.current?.remaining ?? 0,
+      initialPeak: initialPeakRef.current ?? undefined,
+      beamChanged: wave === 'beam' && beamModelRef.current !== model,
+    } });
+  }
+
+  function applyState(patch) {
+    const next = {
+      ...lab.snapshot, unitLength, remaining: 0, time: 0, initialPeak: undefined, beamChanged: false,
+      ...(patch.continuation && resumeMetadata(lab.snapshot, patch)), ...patch,
+    };
+    changeGrid(next.N, next.L);
+    changeModel(next.model);
+    setPotential(next.model.id);
+    setRunning(false);
+    setOrbit(false);
+    setMass(next.mass);
+    setOrder(next.order);
+    setDtScale(next.dtScale);
+    setAbsorbing(next.absorbing);
+    setAbsorbFrac(next.absorbFrac);
+    setAbsorbStrength(next.absorbStrength);
+    setStepsPerFrame(next.stepsPerFrame);
+    setRate(next.rate);
+    setUnitLength(next.unitLength);
+    setMode(next.mode);
+    setCurrent(next.current);
+    setContours(next.contours);
+    setSection(next.section);
+    setAxis(next.axis);
+    setFraction(next.fraction);
+    setGrid(next.grid);
+    setClip(next.clip);
+    setDensityScale(next.densityScale);
+    setShowPhase(next.showPhase);
+    setWave(next.wave);
+    setEmpty(!next.wave);
+    setWidths(next.widths);
+    setSigma(next.sigma);
+    setPhase(next.phase);
+    setAmp(next.amp);
+    const lim = waveNumberLimits(next.L / next.N).kMax;
+    const clamp = (x, bound) => Math.max(-bound, Math.min(bound, x));
+    setX0(clamp(next.x0, next.L / 2));
+    setY0(clamp(next.y0, next.L / 2));
+    setZ0(clamp(next.z0, next.L / 2));
+    setK0x(clamp(next.k0x, lim));
+    setK0y(clamp(next.k0y, lim));
+    setK0z(clamp(next.k0z, lim));
+    initialWaveRef.current = next.initialWave;
+    pendingStateRef.current = next;
+    setTrends([]);
+    setRevision(v => v + 1);
+    setLab(null);
+  }
+
+  function runSlits(hard = false, openings) {
+    setLab(null);
+    setRate(0);
     const { N, L, packet, mass, dtScale, absorbFrac, absorbStrength } = slitExperiment;
     const setup = defaultModel('doubleSlit');
-    setup.params.openings = model.params.openings;
+    setup.params.openings = openings ?? (lab ? 'both' : model.params.openings);
+    if (hard === true) setup.hardWall = true;
     changeGrid(N, L);
     changeModel(setup);
+    setPotential(setup.id);
+    setClip({ axis: 'off', offset: 0, flip: false });
     setMass(mass);
     setDtScale(dtScale);
     setOrder(2);
@@ -341,6 +452,7 @@ export default function QuantumWaveEngine() {
     setDensityScale(1.2);
     setContours(false);
     setWave('beam');
+    setTrends([]);
     setEmpty(false);
     setFps(null);
     // Wait until the new grid, optics and Hamiltonian agree before injecting.
@@ -355,7 +467,7 @@ export default function QuantumWaveEngine() {
   useEffect(() => {
     const id = requestAnimationFrame(() => refresh());
     return () => cancelAnimationFrame(id);
-  }, [refresh, running]);
+  }, [refresh, running, revision]);
 
   const renderOnce = useCallback(() => {
     const { renderer, scene, camera, controls } = threeRef.current;
@@ -376,12 +488,33 @@ export default function QuantumWaveEngine() {
   useEffect(() => {
     const { points, volume, material, controls, camera } = threeRef.current;
     const launching = pendingBeamRef.current;
-    if (launching) {
+    const next = pendingStateRef.current;
+    if (next) {
+      pendingStateRef.current = null;
+      psiReRef.current.set(next.real);
+      psiImRef.current.set(next.imaginary);
+      elapsedRef.current = next.time;
+      clockRef.current.textContent = next.time.toFixed(dt < 0.001 ? 6 : 3);
+      initialPeakRef.current = next.initialPeak ?? null;
+      referenceRef.current = null;
+      beamModelRef.current = next.wave === 'beam' ? (next.beamChanged ? changedWall : model) : null;
+      flightRef.current = next.remaining > 0 ? { evolution, remaining: next.remaining } : null;
+      controls.autoRotate = false;
+      if (next.face) {
+        controls.target.set(0, 0, 0);
+        camera.position.set(0, 0, 0);
+        camera.position[next.axis] = 4.35 * L;
+      } else if (next.camera && next.target) {
+        controls.target.fromArray(next.target);
+        camera.position.fromArray(next.camera);
+      }
+    } else if (launching) {
       pendingBeamRef.current = false;
       beamModelRef.current = model;
       psiReRef.current.fill(0);
       psiImRef.current.fill(0);
       injectGaussian(psiReRef.current, psiImRef.current, coord, L, slitExperiment.packet);
+      if (model.hardWall) confineIncident(psiReRef.current, psiImRef.current, coord, L, model);
       flightRef.current = { evolution, remaining: slitExperiment.steps };
       elapsedRef.current = 0;
       clockRef.current.textContent = '0.000';
@@ -395,14 +528,15 @@ export default function QuantumWaveEngine() {
     }
     points.visible = mode === 'points';
     setPhaseColouring(material, showPhase);
-    volume.setDisplay({ mode, densityScale, showPhase, section, axis, fraction, contours, current });
+    volume.setDisplay({ mode, densityScale, showPhase, section, axis, fraction, contours, current, clip,
+      hardWall: !!model.hardWall, wallCurrent: evolution.current });
     if (model.id === 'doubleSlit') {
       volume.setWall(evolution.sample(elapsedRef.current), model.params.axis, slitScreen(coord, model));
     } else volume.setWall(null);
-    updateVisualisation(launching);
+    updateVisualisation(launching || !!next);
     threeRef.current.boxHelper.setGridVisible?.(grid);
     renderOnce();
-  }, [N, L, coord, model, evolution, empty, grid, mode, section, axis, fraction, contours, current, densityScale, showPhase, updateVisualisation, renderOnce]);
+  }, [N, L, coord, model, evolution, empty, grid, mode, dt, clip, revision, section, axis, fraction, contours, current, densityScale, showPhase, updateVisualisation, renderOnce]);
 
   useEffect(() => {
     if (mode !== 'slice' || empty) return;
@@ -463,12 +597,48 @@ export default function QuantumWaveEngine() {
     return undefined;
   }, [isRecording]);
 
+  const captureFrame = useCallback((force = true) => {
+    if (!remember) return;
+    const view = history.capture(evolution, psiReRef.current, psiImRef.current, elapsedRef.current,
+      flightRef.current?.remaining ?? 0, force);
+    if (view) setTimeline(view);
+  }, [remember, history, evolution]);
+
+  useEffect(() => {
+    history.clear();
+    const id = requestAnimationFrame(() => {
+      if (remember) captureFrame();
+      else setTimeline({ times: [], cursor: -1 });
+    });
+    return () => cancelAnimationFrame(id);
+  }, [history, captureFrame, remember, revision]);
+
+  useEffect(() => {
+    if (!running) captureFrame();
+  }, [running, captureFrame]);
+
+  function seek(index) {
+    const frame = history.restore(index, evolution, psiReRef.current, psiImRef.current);
+    if (!frame) return;
+    setRunning(false);
+    setTimeline(frame);
+    elapsedRef.current = frame.time;
+    if (referenceRef.current?.time > frame.time) referenceRef.current = null;
+    flightRef.current = frame.remaining ? { evolution, remaining: frame.remaining } : null;
+    clockRef.current.textContent = frame.time.toFixed(dt < 0.001 ? 6 : 3);
+    setPhysicsError('');
+    updateVisualisation();
+    renderOnce();
+    refresh();
+  }
+
   const advance = useCallback((steps, continuous = false) => {
     let stop = false;
     try {
       if (evolution.error) throw new Error(evolution.error);
       for (let s = 0; s < steps; s++) {
         elapsedRef.current = evolution.step(psiReRef.current, psiImRef.current, elapsedRef.current);
+        if (beamModelRef.current && beamModelRef.current !== model) beamModelRef.current = changedWall;
         if (flightRef.current && --flightRef.current.remaining === 0) {
           flightRef.current = null;
           stop = true;
@@ -485,13 +655,16 @@ export default function QuantumWaveEngine() {
     clockRef.current.textContent = elapsedRef.current.toFixed(dt < 0.001 ? 6 : 3);
     updateVisualisation();
     renderOnce();
+    captureFrame(stop || !continuous);
     refresh(stop || !continuous);
     return !stop;
-  }, [evolution, updateVisualisation, renderOnce, refresh, dt]);
+  }, [evolution, model, updateVisualisation, renderOnce, refresh, dt, captureFrame]);
 
   // animation loop
   useEffect(() => {
+    if (lab) return;
     let raf = 0;
+    const pace = createPacer(rate, dt);
 
     // Count completed intervals over wall time. Averaging reciprocal frame
     // times overweights fast frames and hides intermittent stalls.
@@ -523,10 +696,12 @@ export default function QuantumWaveEngine() {
         lastOrbitTime = t;
       }
       if (running) {
-        updateFps(t);
         // State updates are asynchronous. Stop this loop immediately so
         // a pending React render cannot allow another batch of steps.
-        if (!advance(stepsPerFrame, true)) {
+        const count = rate ? pace(t) : stepsPerFrame;
+        if (count || orbit) updateFps(t);
+        if (!count && orbit) renderDirect();
+        if (count && !advance(count, true)) {
           raf = 0;
           return;
         }
@@ -548,7 +723,7 @@ export default function QuantumWaveEngine() {
     };
 
     const onControlsChange = () => {
-      if (!running) renderDirect();
+      if (!running || (rate && !orbit)) renderDirect();
       updateAxes();
     };
 
@@ -589,13 +764,13 @@ export default function QuantumWaveEngine() {
         document.removeEventListener('visibilitychange', onVis);
       }
     };
-  }, [running, orbit, stepsPerFrame, advance, renderOnce, renderDirect]);
+  }, [running, orbit, stepsPerFrame, advance, renderOnce, renderDirect, rate, dt, lab]);
 
   function handleAddPacket() {
     const added = injectGaussian(psiReRef.current, psiImRef.current, coord, L, {
       centre: [x0, y0, z0], widths: widths ?? [sigma, sigma, sigma],
       k: [k0x, k0y, k0z], amplitude: amp, phase: phase * Math.PI / 180,
-    });
+    }, model.hardWall ? evolution.sample(0) : null);
     if (!added) {
       setPhysicsError('these waves cancel. adjust the phase or amplitude to add the packet.');
       return;
@@ -605,6 +780,9 @@ export default function QuantumWaveEngine() {
     setWave('custom');
     beamModelRef.current = null;
     flightRef.current = null;
+    history.clear();
+    captureFrame();
+    setTrends([]);
     referenceRef.current = null;
     initialPeakRef.current = null;
     updateVisualisation();
@@ -619,9 +797,12 @@ export default function QuantumWaveEngine() {
     setRunning(false);
     setPhysicsError(warning);
     setEmpty(!kind);
+    setTrends([]);
     setWave(kind);
     elapsedRef.current = 0;
     clockRef.current.textContent = '0.000';
+    history.clear();
+    captureFrame();
     initialPeakRef.current = null;
     updateVisualisation();
     renderOnce();
@@ -630,8 +811,10 @@ export default function QuantumWaveEngine() {
 
   function prepare(numbers) {
     try {
-      const { retained } = prepareOscillator(psiReRef.current, psiImRef.current, coord, mass, model, numbers);
-      restart('|' + numbers.join(', ') + '⟩', Math.abs(retained - 1) > 0.005
+      const { retained, energy } = prepareOscillator(psiReRef.current, psiImRef.current, coord, mass, model, numbers);
+      const inspect = measure ?? createObservables(N, L);
+      const sampled = inspect(psiReRef.current, psiImRef.current, evolution.sample(0), mass);
+      restart('|' + numbers.join(', ') + '⟩', Math.abs(retained - 1) > 0.005 || Math.abs(sampled.energy / energy - 1) > 0.005
         ? 'the grid misses part of this state or samples it too coarsely. check the domain and grid size.' : '');
     } catch (error) {
       setPhysicsError(error.message);
@@ -642,6 +825,11 @@ export default function QuantumWaveEngine() {
     if (kind) {
       initialWaveRef.current = kind;
       seedWave(kind, psiReRef.current, psiImRef.current, coord, L);
+      if (model.hardWall) {
+        const blocked = evolution.sample(0);
+        for (let i = 0; i < blocked.length; i++) if (blocked[i]) psiReRef.current[i] = psiImRef.current[i] = 0;
+        renormalize(psiReRef.current, psiImRef.current, dx ** 3);
+      }
     } else {
       psiReRef.current.fill(0);
       psiImRef.current.fill(0);
@@ -698,6 +886,24 @@ export default function QuantumWaveEngine() {
     recorderRef.current?.stop();
   }
 
+  // Open shared recipes in the lab for inspection before replacing a wave.
+  const [sharedTab] = useState(() => {
+    const hash = globalThis.location?.hash ?? '';
+    if (hash.startsWith('#experiment=')) return 'experiments';
+    if (hash.startsWith('#detector=')) return 'detector';
+    if (hash.startsWith('#setup=')) return 'notebook';
+    return null;
+  });
+  const openedLinkRef = useRef(false);
+  useEffect(() => {
+    if (!sharedTab || openedLinkRef.current) return;
+    const id = requestAnimationFrame(() => {
+      openedLinkRef.current = true;
+      openLab(sharedTab);
+    });
+    return () => cancelAnimationFrame(id);
+  });
+
   // run self-tests on mount
   useEffect(() => {
     // avoid running FFT self-tests during unit/component test runs
@@ -709,7 +915,11 @@ export default function QuantumWaveEngine() {
   const status = hidden ? 'idle' : running ? 'running' : 'paused';
   return (
     <div className={expanded ? 'workspace focus-view' : 'workspace'}>
-      <Header isRecording={isRecording} isCapturingShot={isCapturingShot} recTimeLabel={recTimeLabel}
+      {lab && <Suspense fallback={null}>
+        <Lab {...lab} models={models} close={() => setLab(null)} apply={applyState} runSlits={runSlits}
+          unitLength={unitLength} setUnitLength={setUnitLength} />
+      </Suspense>}
+      <Header openLab={() => openLab()} isRecording={isRecording} isCapturingShot={isCapturingShot} recTimeLabel={recTimeLabel}
         onCapture={handleScreenshot} onRecord={isRecording ? handleStopRecording : handleStartRecording} />
       <main className="workbench">
         <section className="stage" aria-label="wave simulation">
@@ -719,7 +929,8 @@ export default function QuantumWaveEngine() {
           </div>}
           {mode === 'slice' && !empty && <span className="probe-hint">tap the plane to pin a reading</span>}
           <div className="scene-info">
-            <WavePicker wave={wave} loadWave={loadWave} potential={potentials.find(p => p.id === potential).name} />
+            <WavePicker wave={wave} loadWave={loadWave} potential={model.hardWall
+              ? potential === 'free' ? 'infinite box' : 'hard slits' : potentials.find(p => p.id === potential).name} />
             <div className="telemetry">
               <span className={status}>{status}</span>
               <span>t = <span ref={clockRef}>0.000</span></span>
@@ -762,8 +973,8 @@ export default function QuantumWaveEngine() {
           {showPhase && <PhaseKey />}
         </section>
         <Controls
-          N={N} setN={n => changeGrid(n, L)}
-          L={L} setL={l => changeGrid(N, l)}
+          N={N} setN={n => resizeGrid(n, L)}
+          L={L} setL={l => resizeGrid(N, l)}
           dtScale={dtScale} setDtScale={setDtScale}
           dt={dt}
           kMax={kMax}
@@ -782,13 +993,26 @@ export default function QuantumWaveEngine() {
           mode={mode} contours={contours} setContours={setContours}
           densityScale={densityScale} setDensityScale={setDensityScale}
           showPhase={showPhase} setShowPhase={setShowPhase}
-          model={model} models={models} profile={profile} changeModel={changeModel} applyFormula={applyFormula} prepare={prepare}
+          revision={revision} model={model} models={models} profile={profile} changeModel={changeModel} applyFormula={applyFormula} prepare={prepare}
           slitData={slitData?.model === model ? slitData : null} runSlits={runSlits}
-          selectModel={id => { setPotential(id); setPhysicsError(''); }}
+          sampleScreen={!isRecording && !empty ? () => {
+            const x = slitScreen(coord, model);
+            if (x != null) openLab('detector', { axis: model.params.axis, cell: Math.round((x - coord[0]) / dx) });
+          } : null}
+          selectModel={id => {
+            if (model.hardWall && id !== model.id) changeModel(defaultModel(model.id));
+            setPotential(id);
+            setPhysicsError('');
+          }}
           mass={mass} setMass={setMass} order={effectiveOrder} setOrder={setOrder}
           absorbing={absorbing} setAbsorbing={setAbsorbing}
           widths={widths} setWidths={setWidths} phase={phase} setPhase={setPhase}
-          measurements={measurements} setInspecting={setInspecting}
+          playback={{ rate, setRate, remember, setRemember, timeline, seek }}
+          trends={trends} clip={clip} setClip={setClip}
+          measurements={measurements} setInspecting={open => {
+            setInspecting(open);
+            if (!open) setTrends([]);
+          }}
         />
       </main>
     </div>

@@ -14,11 +14,13 @@ follow a quantum wave through a pair of slits, trap it in a ring or write your o
 
 ## what this is
 
-one nonrelativistic particle in a cubic box, with a real scalar potential and an optional absorbing layer. the wave has a single complex component. spin, magnetic fields and interactions between particles are outside this model.
+the 3d simulator evolves one nonrelativistic particle in a cubic box with a real scalar potential and an optional absorbing layer. the [lab](./usage/lab.md) adds experiments, measurements, a two-component spin pulse and reduced models of magnetic fields and entangled spins. see [validation and limits](./usage/validation.md) for reproducible calculations.
 
 - load six starting waves or build a superposition of gaussian packets
 - try 17 potential models or enter a formula that varies in space and time
 - inspect energy, position, momentum and uncertainty alongside six views of the same wave
+- open **lab** to count individual detections, solve for eigenstates, compare two runs or check convergence
+- use **playback** to slow down and rewind. **notebook** saves a full-precision 3d state and exports numerical data
 
 ---
 
@@ -93,6 +95,10 @@ open **potential → all 18 models** for the gallery. the wireframes show potent
 
 ### double slit
 
+choose **run with hard wall** to exclude solid cells and impose zero wave amplitude on their faces. try the closed control, then open both slits. at t = 1.75 the 64³ preset gives 0% and 29.57% respectively beyond the wall. the finest independent calculation gives 28.15% for both slits. the difference matters if you need precise transmission estimates.
+
+**lab → experiments → double slit** shows the far-field prediction. **open detector** carries the slit spacing, phase and path information into a counting experiment. the 3d preset uses a separate coherent wave, a fixed slit geometry and a screen close to the wall. use **sample this screen** to measure that simulated wave at the selected instant.
+
 select **double slit → run double slit experiment** to replace the current wave with a beam approaching from the left. the preset loads a centred wall on 64³, keeps the chosen openings and pauses at t = 1.75. the silver bars correspond to the cells occupied by the finite potential. the dashed line marks the sampling plane. the graph shows instantaneous probability density integrated along the slits.
 
 repeat with one opening or the wall closed to distinguish interference from background transmission. see the [experiment settings and reference results](./usage.md#compare-two-slits-one-slit-and-a-closed-wall).
@@ -117,13 +123,16 @@ the solver uses dimensionless units with ħ = 1 and adjustable mass `m`. it evol
 
 - **grid size and domain length** set the spacing `Δx = L / N` on a cell-centred 32³ or 64³ grid. changing either restarts the last example and discards added packets. the defaults are `N = 32`, `L = 10` and `m = 1`.
 - **dt scale** sets `Δt = scale × Δx²`, with a default scale of 0.08. doubling N at fixed L and scale quarters the step. **steps per frame** changes how many steps run between renders.
-- **strang** is the default second-order method. it applies a potential half-step, multiplies each fourier mode by `exp(−i |k|² Δt / (2m))`, then repeats the potential half-step. time-dependent formulas use the [midpoint method](https://www.sciencedirect.com/science/article/pii/S0021999118306491) with both halves evaluated at `t + Δt/2`.
+- **hard walls** use reflecting outer faces, with optional absorption inside them. the infinite cube uses sine-mode evolution. hard slits use a second-order split of directional implicit solves. [method and refinement study](./usage/validation.md#numerical-method).
+- **strang** is the default second-order method on periodic grids. it applies a potential half-step, multiplies each fourier mode by `exp(−i |k|² Δt / (2m))`, then repeats the potential half-step. time-dependent formulas use the [midpoint method](https://www.sciencedirect.com/science/article/pii/S0021999118306491) with both halves evaluated at `t + Δt/2`.
 - the fourth-order [yoshida composition](https://publikationen.bibliothek.kit.edu/1000075070/4400052#page=22) combines three strang steps. choose a static potential and turn off absorption to enable it. the middle step runs backwards and would amplify the absorbing layer.
 - **absorbing boundary** adds a quartic ramp to W at each face. the default layer spans 15% of L per face with strength 3. contributions add at edges and corners. the fft grid stays periodic, so any wave that gets through reappears on the opposite side. turn off absorption to study probability conservation.
 
 ---
 
 ## check the result
+
+**lab → accuracy** compares waves at the same physical time with different grids and time steps. export the report and save the initial wave in **notebook** to repeat the comparison. [validation and limits](./usage/validation.md) shows why a small energy residual can coexist with a 26% error.
 
 open **observables** for kinetic, potential and total energy, plus each axis’s mean position, mean momentum, standard deviations and uncertainty product. averages use the probability still in the box. energy uses the real potential at the displayed time. it can change under driving or absorption. position uses fixed box coordinates, so a packet crossing a face can appear to have a large spread.
 
@@ -172,9 +181,10 @@ these results describe one smooth test case. the test sets Δt directly, beyond 
 
 - react + three.js + vite + tailwind.
 - the solver uses double precision and a hand‑rolled 1d/3d fft with round‑trip tests. each axis uses `k = 2πj / L` with `j = 0, …, N/2 − 1, −N/2, …, −1`. the propagator caches kinetic and static potential factors. a time-dependent potential is sampled again for each step.
-- the 32³ grid is reconstructed on a 64³ display lattice using its periodic fourier modes. this improves sampling between grid points without introducing new physical frequencies. the 64³ solver grid is drawn at native resolution.
-- current uses the same periodic fourier modes as the solver. for each axis, multiply the transformed line by its signed wave number (zero at nyquist), transform back and take the real part of the product with the conjugate of ψ. the constant factor 1/m cancels when normalising the direction. a deterministic set of seeds follows the probability distribution. each streamline integrates the direction of the interpolated current in both directions with a midpoint step, stopping near nodes and stagnation points.
-- the slice projects the complex field onto a chosen plane by fourier interpolation. zero-padding the two remaining axes gives a 256² image. the probe evaluates the native projected field at the pointer coordinates independently of texture resolution, brightness or colour. the extra display samples do not add physical resolution.
+- the periodic 32³ grid is reconstructed on a 64³ display lattice using its periodic fourier modes. this improves sampling between grid points without introducing new physical frequencies. the 64³ solver grid is drawn at native resolution.
+- hard-wall slices and volumes interpolate density separately from phase on the native grid. projections treat excluded cells as solid. the current follows the discrete continuity equation with zero normal flux through solid faces.
+- for periodic runs, current uses the same fourier modes as the solver. for each axis, multiply the transformed line by its signed wave number (zero at nyquist), transform back and take the real part of the product with the conjugate of ψ. the constant factor 1/m cancels when normalising the direction. a deterministic set of seeds follows the probability distribution. each streamline integrates the direction of the interpolated current in both directions with a midpoint step, stopping near nodes and stagnation points.
+- for periodic runs, the slice projects the complex field onto a chosen plane by fourier interpolation. zero-padding the two remaining axes gives a 256² image. the probe evaluates the native projected field at the pointer coordinates independently of texture resolution, brightness or colour. the extra display samples do not add physical resolution.
 - the trefoil uses a stereographic map to the unit 3-sphere, with its zero set given by `2u³/(3√3) − v² = 0`. the displayed core is extracted from the evolving field by phase winding and bilinear root finding.
 - the texture carries density and the real and imaginary parts separately. a fourth channel stores integrated density towards the light for self-shadowing. the shader interpolates density directly and recovers phase from the complex pair, avoiding a false seam at ±π.
 - the volume samples at intervals of at most half a display cell. with contours off, each segment contributes opacity `1 − exp(−28 × densityScale × |ψ|² × ds)` for distance `ds` inside the box. the surface view refines the first density crossing and samples four rays per pixel to smooth the silhouette.

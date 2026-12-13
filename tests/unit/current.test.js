@@ -136,3 +136,17 @@ describe('probability current streamlines', () => {
     expect(lines.update(...wave(x => [Math.sin(Math.PI * x), 0]))).toBe(0);
   });
 });
+
+it('terminates confined streamlines on the incident side and never samples across excluded cells', () => {
+  const lines = createCurrentLines(n,L,150,40);
+  const [a,b] = wave(x=>x < -0.5 ? [Math.cos(x),Math.sin(x)] : [0,0]);
+  const blocked=a.map((_,i)=>Number(i%n>=6 && i%n<10));
+  const count=lines.update(a,b,true,(_a,_b,jx,jy,jz)=>{
+    jx.fill(1);
+    jy.fill(0);
+    jz.fill(0);
+    return blocked;
+  });
+  expect(count).toBeGreaterThan(0);
+  for(let i=0;i<count;i++) expect(lines.positions[i*3]).toBeLessThanOrEqual(-0.5);
+});

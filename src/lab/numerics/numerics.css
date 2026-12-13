@@ -1,0 +1,34 @@
+.num-idle { min-height: 254px; display: grid; align-content: center; justify-items: center; gap: 14px; color: var(--soft); padding: 18px; }
+.num-idle progress { height: 4px; width: 65%; accent-color: var(--accent); }
+.num-plot { padding: clamp(15px, 2vw, 25px); display: grid; gap: 24px; }
+.num-plot svg { width: 100%; height: 160px; }
+.num-row { display: flex; align-items: baseline; justify-content: space-between; flex-wrap: wrap; gap: 7px; font: 12px var(--mono); color: var(--soft); }
+.num-row strong { font-weight: 500; color: var(--ink); }
+.num-bar { display: grid; gap: 9px; }
+.num-track { height: 5px; border-radius: 4px; overflow: hidden; background: #26282c; display: flex; }
+.num-track i { display: block; height: 100%; background: var(--accent); }
+.num-cap { height: 12px; }
+.num-cap i:nth-child(2) { background: #f2b584; }
+.num-cap i:nth-child(3) { background: #89baff; }
+.num-blue { color: #89baff; }
+.num-lime { color: var(--accent); }
+.num-amber { color: #f2b584; }
+.num-table { overflow: auto; font: 12px var(--mono); margin-top: 12px; }
+.num-table table { width: 100%; }
+.num-table :is(td,th) { padding: 8px; text-align: right; border-top: 1px solid var(--line); }
+.num-table th { color: var(--muted); font-weight: 400; }
+.numerics .lab-column > .lab-primary { justify-self: start; }
+.num-axis { display: grid; gap: 0; grid-template-columns: 4fr 4fr 4fr 5fr auto; }
+.num-axis span { grid-row: 1; }
+.num-axis span:not(:first-child, :last-child) { justify-self: start; transform: translateX(-50%); }
+.num-axis span:last-child { width: 0; justify-self: end; text-indent: -3ch; }
+.num-refine { display: flex; align-items: center; gap: 8px; }
+.num-details { margin-top: 14px; }
+.num-details summary { cursor: pointer; color: var(--soft); font-size: 13px; }
+.num-table caption { text-align: left; font: 14px "Geist Variable", sans-serif; margin-bottom: 10px; }
+.num-table :is(th, td):first-child { text-align: left; }
+.num-table + .lab-note { margin-top: 8px; }
+@media (max-width: 525px) {
+  .num-table :is(th,td) { padding: 7px 4px; font-size: 11px; }
+  .num-plot { gap: 15px; }
+}

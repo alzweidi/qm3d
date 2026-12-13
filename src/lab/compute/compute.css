@@ -1,0 +1,13 @@
+.compute-preview { display: flex; justify-content: center; align-items: center; gap: 18px; padding: 18px; min-height: 356px; }
+.compute-slice { flex: 1; min-width: 0; max-width: 380px; text-align: center; }
+.compute-slice canvas { width: 100%; display: block; image-rendering: pixelated; }
+.compute-slice figcaption { margin-top: 12px; font: 12px var(--mono); color: var(--soft); }
+.compute-data { display: grid; grid-template-columns: 1fr 1fr; gap: 10px 22px; }
+.compute-data span { display: flex; justify-content: space-between; align-items: baseline; gap: 5px; color: var(--soft); border-bottom: 1px solid var(--line); padding-bottom: 9px; }
+.compute-data strong { color: var(--ink); font: 13px var(--mono); }
+.compute-progress { accent-color: var(--accent); max-width: 40%; }
+@media (max-width: 950px) {
+  .compute-data { grid-template-columns: 1fr; }
+  .compute-preview { min-height: 0; padding: 12px; gap: 10px; }
+  .compute-slice figcaption { font-size: 11px; }
+}
