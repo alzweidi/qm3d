@@ -1,7 +1,7 @@
 import { createObservables } from './observables.js';
 import { fft3d } from './fft.js';
 
-function validateDomainSize(L, caller) {
+export function validateDomainSize(L, caller) {
   if (!Number.isFinite(L) || !(L > 0)) {
     throw new Error(`${caller} requires L to be a finite positive number; got L=${L}`);
   }
@@ -24,7 +24,7 @@ export function createCoordinateArray(N, L) {
   return arr;
 }
 
-function validateGridSize(N) {
+export function validateGridSize(N) {
   if (!Number.isInteger(N) || !(N >= 2) || ((N & (N - 1)) !== 0)) {
     throw new Error(`grid size N must be a power of two (>=2); got N=${N}`);
   }

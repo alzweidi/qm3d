@@ -1,7 +1,9 @@
+import { seedInitial } from './engine/fields.js';
 import { renormalize } from './physics/quantum.js';
 
 // only the oscillator has a fixed length scale (ħ = m = ω = 1). the rest scale with L.
 export function seedWave(kind, real, imaginary, coord, L) {
+  if (seedInitial(kind, real, imaginary, coord, L)) return;
   const n = coord.length;
   const positions = kind === 'orbital' ? coord : Array.from(coord, x => x / L);
   let i = 0;

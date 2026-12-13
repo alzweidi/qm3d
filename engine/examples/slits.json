@@ -1,0 +1,24 @@
+{
+  "n": 32,
+  "length": 12,
+  "dt": 0.005,
+  "steps": 240,
+  "model": {
+    "id": "doubleSlit",
+    "hardWall": true,
+    "params": {
+      "axis": "x",
+      "width": 1.5,
+      "gap": 1.5,
+      "slitWidth": 1.125,
+      "openings": "both"
+    }
+  },
+  "initial": {
+    "kind": "packet",
+    "centre": [-3.375, 0, 0],
+    "widths": [0.65, 2, 0.95],
+    "k": [3, 0, 0]
+  },
+  "incident": true
+}

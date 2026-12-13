@@ -124,20 +124,13 @@ fn dot(a: &[f64], b: &[f64]) -> f64 {
     a.iter().zip(b).map(|(x, y)| x * y).sum()
 }
 
-// cyclic Jacobi rotations. row p of vectors holds eigenvector p.
-// small off-diagonal entries end the sweep. the original operator
-// gives a separate check on each eigenpair.
-fn diagonalise(h: &Hamiltonian) -> Result<Spectrum, i32> {
-    let d = h.rows.len();
-    let mut a = vec![0.0; d * d];
+// row p of the returned matrix holds eigenvector p. the corresponding
+// eigenvalue is left on the diagonal of a after the last rotation.
+pub(crate) fn jacobi(a: &mut [f64], d: usize, tol: f64) -> Result<Vec<Vec<f64>>, i32> {
     let mut vectors = vec![vec![0.0; d]; d];
-    for (p, row) in h.rows.iter().enumerate() {
-        vectors[p][p] = 1.0;
-        for &(q, value) in row {
-            a[p * d + q] = value;
-        }
+    for (p, v) in vectors.iter_mut().enumerate() {
+        v[p] = 1.0;
     }
-    let tol = 2.0 * f64::EPSILON * h.scale;
     let mut converged = false;
     for _ in 0..64 {
         let mut rotations = 0;
@@ -180,6 +173,20 @@ fn diagonalise(h: &Hamiltonian) -> Result<Spectrum, i32> {
     if !converged {
         return Err(2);
     }
+    Ok(vectors)
+}
+
+// small off-diagonal entries end the sweep. the original operator
+// gives a separate check on each eigenpair.
+fn diagonalise(h: &Hamiltonian) -> Result<Spectrum, i32> {
+    let d = h.rows.len();
+    let mut a = vec![0.0; d * d];
+    for (p, row) in h.rows.iter().enumerate() {
+        for &(q, value) in row {
+            a[p * d + q] = value;
+        }
+    }
+    let vectors = jacobi(&mut a, d, 2.0 * f64::EPSILON * h.scale)?;
     let mut eigenpairs: Vec<_> = vectors
         .into_iter()
         .map(|mut v| {

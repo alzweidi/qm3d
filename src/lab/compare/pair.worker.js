@@ -17,6 +17,7 @@ self.onmessage = async ({ data }) => {
     if (data.steps) pair.step(data.steps);
     self.postMessage({ frame: pair.frame(data.options) });
   } catch (e) {
+    pair = null;
     self.postMessage({ error: e.message });
   }
 };

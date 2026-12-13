@@ -14,6 +14,12 @@ Amplitudes and phases set complex coefficients a exp(iφ). The final wave has un
 
 The rotatable 3d view extracts the zero surface of the selected real mode with [marching tetrahedra](https://paulbourke.org/geometry/polygonise/). Each cube shares face diagonals with its neighbours. Intersections are linearly interpolated and normals point into positive ψ. Values at the box faces use both sides of the periodic seam. The view suppresses cells with variation below 10⁻⁴ of the peak amplitude, and falls back to the slice for meshes above 240,000 triangles. These display choices never modify the wave.
 
+## solver backends
+
+the worker loads the [rust eigensolver](../../../engine/src/methods/spectrum.rs) through webassembly. each iteration reports its energies and residuals. only the final modes transfer out of the solver, including approximate modes at the iteration limit. the [javascript implementation](./solver.js) runs if webassembly is unavailable. both apply the same physical cell-volume normalisation.
+
+the native entry point is `Hamiltonian::spectrum(count, tolerance, iterations)`. check each returned residual before using a state. the [comparison script](../../../scripts/bench-methods.mjs) checks convergence and energies across engines. the [tests](../../../tests/unit/methods.test.js) also check overlaps and apply the independent confined operator to recompute residuals.
+
 ## hard walls
 
 for the infinite cube the hamiltonian acts in the sine basis. for slits the solver removes solid cells and uses the directional kinetic operators (I − D/12)⁻¹D/(2m Δx²) of the [time evolution](../../../usage/validation.md#numerical-method). the residual and energy use that same confined operator. a fourier spectrum describes sudden release into the periodic box. sharp edges can themselves contribute high frequencies.

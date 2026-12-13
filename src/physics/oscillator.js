@@ -1,3 +1,5 @@
+import { oscillatorInitial } from '../engine/fields.js';
+
 // apply the Hermite recurrence directly to normalised ψ (ħ = 1)
 // to avoid large polynomials and factorials
 function mode(coord, centre, mw, order) {
@@ -41,6 +43,9 @@ export function prepareOscillator(real, imaginary, coord, mass, model, numbers) 
   if (real.length !== n**3 || imaginary.length !== n**3 || real === imaginary || overlaps) {
     throw new RangeError('the grid needs separate real and imaginary wave arrays');
   }
+
+  const state = oscillatorInitial(real, imaginary, coord, mass, model, numbers);
+  if (state) return state;
 
   let energy = 0, retained = 1;
   const [a, b, c] = frequencies.map((w, axis) => {

@@ -1,3 +1,4 @@
+import { rustSpectrum } from '../../engine/methods.js';
 import { fft3d } from '../../physics/fft.js';
 import { createCoordinateArray, createKSpaceArrays, renormalize } from '../../physics/quantum.js';
 import { createEvolution } from '../../physics/evolution.js';
@@ -60,6 +61,10 @@ function append(basis, x) {
 // eigenvectors in order of increasing energy.
 function diagonalise(A) {
   const n = A.length;
+  // scale the stopping criterion with the projected Hamiltonian
+  let scale = 0;
+  for (const row of A) for (const x of row) scale = Math.max(scale, Math.abs(x));
+  const tolerance = 2*Number.EPSILON*scale;
   const columns = A.map((_, i) => {
     const v = new Float64Array(n);
     v[i] = 1;
@@ -69,7 +74,7 @@ function diagonalise(A) {
     let changed = false;
     for (let p = 0; p < n; p++) for (let q = p+1; q < n; q++) {
       const apq = A[p][q];
-      if (Math.abs(apq) < 1e-15 * (1 + Math.abs(A[p][p]) + Math.abs(A[q][q]))) continue;
+      if (Math.abs(apq) <= tolerance) continue;
       changed = true;
       const tau = (A[q][q] - A[p][p]) / (2*apq);
       const t = (tau < 0 ? -1 : 1) / (Math.abs(tau) + Math.hypot(1, tau));
@@ -93,9 +98,8 @@ function diagonalise(A) {
   return columns.map((v, i) => ({ v, energy: A[i][i] })).sort((a,b) => a.energy-b.energy);
 }
 
-function operators({ N, L, model, mass }) {
-  if (N > 64 || N < 4) throw new RangeError('use a grid from 4³ to 64³');
-  const { kx2 } = createKSpaceArrays(N, L);
+function sampleHamiltonian({ N, L, model, mass }) {
+  if (!Number.isInteger(N) || N > 64 || N < 4 || (N & (N-1))) throw new RangeError('use a grid from 4³ to 64³');
   const coord = createCoordinateArray(N, L);
   const evolution = createEvolution(coord, L, { mass, model, dt: 1 });
   if (evolution.dynamic) throw new RangeError('choose a static potential. a field that depends on t has no fixed spectrum.');
@@ -106,6 +110,11 @@ function operators({ N, L, model, mass }) {
     low = Math.min(low, v);
     high = Math.max(high, v);
   }
+  return { evolution, V, low, high };
+}
+
+function operators({ N, L, model, mass }, { evolution, V, low, high }) {
+  const { kx2 } = createKSpaceArrays(N, L);
   const T = new Float64Array(N**3);
   let j = 0;
   for (const z of kx2) for (const y of kx2) for (const x of kx2) T[j++] = (x+y+z)/(2*mass);
@@ -182,7 +191,13 @@ export function solveSpectrum(options, onProgress = () => {}) {
   if (!Number.isInteger(maxIterations) || maxIterations < 1 || !(tolerance > 0 && Number.isFinite(tolerance))) {
     throw new RangeError('check the solver settings');
   }
-  const { apply, precondition, constant, mask } = operators(options);
+  const samples = sampleHamiltonian(options);
+  const rust = rustSpectrum({ ...options, count, tolerance, maxIterations },samples.V,onProgress);
+  if (rust) {
+    assessGrid(rust.states,options);
+    return rust;
+  }
+  const { apply, precondition, constant, mask } = operators(options,samples);
   let X = initialBlock(N, count, constant, mask);
   if (X.length < count) throw new RangeError('too few accessible cells on this grid');
   let P = [];

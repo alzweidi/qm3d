@@ -5,8 +5,13 @@ use std::cell::RefCell;
 
 pub mod aperture;
 pub mod confined;
+pub mod diagnostics;
+pub mod fields;
+pub mod initial;
 pub mod many;
+pub mod methods;
 pub mod periodic;
+pub mod simulation;
 
 thread_local! {
     static BUFFERS: RefCell<Vec<Box<[f64]>>> = const { RefCell::new(Vec::new()) };
@@ -14,7 +19,7 @@ thread_local! {
 
 #[no_mangle]
 pub extern "C" fn alloc(count: usize) -> *mut f64 {
-    if count == 0 || count > 6 * 64usize.pow(3) {
+    if count == 0 || count > 6 * 128usize.pow(3) {
         return std::ptr::null_mut();
     }
     BUFFERS.with_borrow_mut(|buffers| {

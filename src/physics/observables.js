@@ -1,3 +1,4 @@
+import { measure as rustMeasure } from '../engine/diagnostics.js';
 import { fft3d } from './fft.js';
 
 // centre before squaring. ⟨p²⟩ − ⟨p⟩² loses precision near a pure plane wave.
@@ -69,6 +70,8 @@ export function createObservables(N, L) {
     if (real.length !== size || imaginary.length !== size || (V != null && V.length !== size)) {
       throw new RangeError('wave and potential arrays must each have length N³');
     }
+    const result = rustMeasure(N, L, mass, real, imaginary, V);
+    if (result !== undefined) return result;
     const space = project(real, imaginary, V, false);
     if (space.total === 0) return null;
     const probability = space.total * dx ** 3;

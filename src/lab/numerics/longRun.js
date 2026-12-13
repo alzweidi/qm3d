@@ -68,11 +68,13 @@ export function longRun(snapshot,{runSteps=128, unsplit=true}={},report=()=>{}) 
       const sample = probePotential({...snapshot,...fine,time:t});
       if (!probe || (sample.invalid && !probe.invalid) || (!probe.invalid && sample.rms>probe.rms)) probe = sample;
     }
-    full.step(split.real,split.imaginary,t);
-    half.step(fine.real,fine.imaginary,t);
-    half.step(fine.real,fine.imaginary,t+dt/2);
+    // retain the original evaluation times for driven fields.
+    const count = unequal ? 1 : Math.min(16, stride - i%stride);
+    full.advance(split.real,split.imaginary,t,count);
+    half.advance(fine.real,fine.imaginary,t,2*count);
     if (unequal) unequal(staggered,t);
-    progress(unequal ? 5 : 3,`step ${i+1} of ${runSteps}`);
+    i += count-1;
+    progress(unequal ? 5 : 3*count,`step ${i+1} of ${runSteps}`);
     const step = i+1;
     if (step%stride) continue;
     const elapsed = dt*step, at = time+elapsed;
@@ -116,9 +118,11 @@ export function longRun(snapshot,{runSteps=128, unsplit=true}={},report=()=>{}) 
   let recovery = null;
   if (reverse) {
     const backward = createEvolution(coord,L,{...config,dt:-dt});
-    for (let i=runSteps;i>0;i--) {
-      backward.step(split.real,split.imaginary,time+i*dt);
-      progress(1,`reverse · ${i} remaining`);
+    for (let i=runSteps;i>0;) {
+      const count = config.dynamic ? 1 : Math.min(i, 16);
+      backward.advance(split.real,split.imaginary,time+i*dt,count);
+      i -= count;
+      progress(count,`reverse · ${i} remaining`);
     }
     recovery = difference(split,snapshot)/norm;
     if (!Number.isFinite(recovery)) throw new RangeError('non-finite reverse recovery');

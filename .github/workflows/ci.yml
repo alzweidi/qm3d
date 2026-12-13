@@ -80,11 +80,17 @@ jobs:
       - uses: actions/checkout@v7
       - *node
       - *wasm
-      - run: npm run engine:build
+      - run: npm run engine:build -- --cli
       - uses: actions/setup-python@v6
         with:
           python-version: '3.12'
       - run: 'python3 -m pip install --only-binary=:all: numpy==2.5.2'
+      - name: compare javascript, wasm and standalone rust
+        run: |
+          node scripts/bench-engine.mjs --ci --json > engine.json
+          QM3D_REPEATS=3 node scripts/bench-methods.mjs --native --json 16 > methods.json
+          node scripts/bench-fields.mjs --native
+          node scripts/bench-diagnostics.mjs --native
       - name: replay the chain amplitudes in numpy
         run: node scripts/check-chain.mjs
       - name: compare the sine and compact wall solutions
@@ -98,7 +104,10 @@ jobs:
       - uses: actions/upload-artifact@v7
         with:
           name: oscillator
-          path: oscillator-*.json
+          path: |
+            oscillator-*.json
+            engine.json
+            methods.json
           retention-days: 7
 
   long-run:

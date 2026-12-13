@@ -2,44 +2,149 @@
 //! or asymmetric. it is uniform along the final axis, so the parallel
 //! kinetic energy commutes with both transverse operators.
 use crate::aperture::{Complex, Line};
-use crate::periodic::box_drift;
+use crate::periodic::{
+    box_drift,
+    lines::{lanes::*, Wave},
+};
 
-fn slit_drift(n: usize, normal: usize, a: f64, real: &mut [f64], imag: &mut [f64], mask: &[f64]) {
-    let mut input = vec![Complex::default(); n];
-    let mut scratch = input.clone();
-    // disconnected intervals of equal length share a factorisation for each substep size
-    let mut factors: [Vec<Option<Line>>; 2] =
-        std::array::from_fn(|_| (0..=n).map(|_| None).collect());
-    for index in [0, 1, 0, 2] {
-        let stride = n.pow(((normal + index) % 3) as u32);
-        let half = index == 0;
-        for line in 0..n * n {
-            let base = line % stride + (line / stride) * stride * n;
-            let mut j = 0;
-            while j < n {
-                let start = j;
-                while j < n {
-                    let i = base + j * stride;
-                    if mask[i] != 0.0 {
-                        break;
-                    }
-                    input[j - start] = Complex(real[i], imag[i]);
-                    j += 1;
-                }
-                if j > start {
-                    let len = j - start;
-                    let plan = factors[usize::from(half)][len]
-                        .get_or_insert_with(|| Line::new(len, if half { a / 2. } else { a }));
-                    plan.apply(&mut input[..len], &mut scratch);
-                    for (s, v) in input[..len].iter().enumerate() {
-                        let i = base + (start + s) * stride;
-                        real[i] = v.0;
-                        imag[i] = v.1;
-                    }
-                }
-                j += 1;
+// independent Dirichlet intervals of equal length share the same tridiagonal solve.
+// keep each pair in lockstep through both sweeps. the final interval can occupy both lanes.
+#[derive(Clone)]
+struct Band {
+    starts: Vec<usize>,
+    stride: usize,
+    line: Line,
+}
+
+impl Band {
+    fn apply(&self, real: &mut [f64], imag: &mut [f64]) {
+        let zero = splat(0.);
+        let mut tmp = [Wave(zero, zero); 128];
+        let factors = &self.line.factors;
+        let dt = splat(2. * self.line.a);
+        for starts in self.starts.chunks(2) {
+            let a = starts[0];
+            let b = *starts.last().unwrap();
+            let load = |d: usize| {
+                Wave(
+                    pair(real[a + d], real[b + d]),
+                    pair(imag[a + d], imag[b + d]),
+                )
+            };
+            let mut mid = load(0);
+            let mut left = Wave(sub(zero, mid.0), sub(zero, mid.1));
+            let mut last = Wave(zero, zero);
+            for (j, &(Complex(r, s), Complex(u, v))) in factors.iter().enumerate() {
+                let right = if j + 1 < factors.len() {
+                    load((j + 1) * self.stride)
+                } else {
+                    Wave(sub(zero, mid.0), sub(zero, mid.1))
+                };
+                let d = Wave(
+                    sub(sub(add(mid.0, mid.0), left.0), right.0),
+                    sub(sub(add(mid.1, mid.1), left.1), right.1),
+                );
+                let p = d.rotate((r, s));
+                let q = last.rotate((u, v));
+                last = Wave(add(p.0, q.0), add(p.1, q.1));
+                tmp[j] = last;
+                left = mid;
+                mid = right;
+            }
+            last = Wave(zero, zero);
+            for j in (0..factors.len()).rev() {
+                let Complex(u, v) = factors[j].1;
+                let q = last.rotate((u, v));
+                last = Wave(add(tmp[j].0, q.0), add(tmp[j].1, q.1));
+                let d = j * self.stride;
+                let (i, k) = (a + d, b + d);
+                [real[i], real[k]] = unpack(add(pair(real[i], real[k]), mul(dt, last.1)));
+                [imag[i], imag[k]] = unpack(sub(pair(imag[i], imag[k]), mul(dt, last.0)));
             }
         }
+    }
+}
+
+#[derive(Clone)]
+pub(crate) struct Boundary {
+    n: usize,
+    lambda: f64,
+    slit: Option<[Vec<Band>; 3]>,
+}
+
+impl Boundary {
+    pub(crate) fn new(n: usize, normal: usize, lambda: f64, mask: &[f64]) -> Self {
+        let slit = (normal != 3).then(|| {
+            std::array::from_fn(|axis| {
+                let stride = n.pow(((normal + axis) % 3) as u32);
+                let mut groups = vec![vec![]; n + 1];
+                for line in 0..n * n {
+                    let base = line % stride + line / stride * stride * n;
+                    let mut start = 0;
+                    for j in 0..=n {
+                        if j == n || mask[base + j * stride] != 0. {
+                            if j > start {
+                                groups[j - start].push(base + start * stride);
+                            }
+                            start = j + 1;
+                        }
+                    }
+                }
+                groups
+                    .into_iter()
+                    .enumerate()
+                    .filter(|(_, starts)| !starts.is_empty())
+                    .map(|(len, starts)| Band {
+                        starts,
+                        stride,
+                        line: Line::new(len, if axis == 0 { lambda / 2. } else { lambda }),
+                    })
+                    .collect()
+            })
+        });
+        Self { n, lambda, slit }
+    }
+
+    pub(crate) fn step(&self, real: &mut [f64], imag: &mut [f64], decay: &[f64]) {
+        fn damp(real: &mut [f64], imag: &mut [f64], decay: &[f64]) {
+            for ((x, y), d) in real.iter_mut().zip(imag).zip(decay) {
+                *x *= d;
+                *y *= d;
+            }
+        }
+        damp(real, imag, decay);
+        if let Some(axes) = &self.slit {
+            for k in [0, 1, 0, 2] {
+                for band in &axes[k] {
+                    band.apply(real, imag);
+                }
+            }
+        } else {
+            box_drift(self.n, real, imag, self.lambda);
+        }
+        damp(real, imag, decay);
+    }
+}
+
+// the last sweep can only be moved past the transverse half steps if
+// every line parallel to the slits is either completely open or blocked.
+pub(crate) fn valid_mask(n: usize, axis: usize, mask: &[f64]) -> bool {
+    if axis == 3 {
+        return mask.iter().all(|v| *v == 0.);
+    }
+    let stride = n.pow(((axis + 2) % 3) as u32);
+    mask.iter().enumerate().all(|(i, &v)| {
+        (v == 0. || v == 1.) && ((i / stride).is_multiple_of(n) || v == mask[i - stride])
+    })
+}
+
+pub(crate) fn valid_scale(axis: usize, lambda: f64) -> bool {
+    // a box needs a finite nyquist phase. the slit solve squares pivots
+    // with an imaginary part as large as 4λ on a single-cell interval.
+    if axis == 3 {
+        (2. * lambda * std::f64::consts::PI * std::f64::consts::PI).is_finite()
+    } else {
+        (16. * lambda * lambda).is_finite()
     }
 }
 
@@ -47,10 +152,10 @@ fn slit_drift(n: usize, normal: usize, a: f64, real: &mut [f64], imag: &mut [f64
 // the final plane stores half-step attenuation, or one without an absorber.
 #[no_mangle]
 pub extern "C" fn confined(n: usize, axis: usize, lambda: f64, ptr: *mut f64, count: usize) -> i32 {
-    if !(2..=64).contains(&n)
+    if !(2..=128).contains(&n)
         || !n.is_power_of_two()
         || axis > 3
-        || !lambda.is_finite()
+        || !valid_scale(axis, lambda)
         || count != 4 * n.pow(3)
     {
         return -2;
@@ -60,26 +165,20 @@ pub extern "C" fn confined(n: usize, axis: usize, lambda: f64, ptr: *mut f64, co
         let (real, rest) = data.split_at_mut(size);
         let (imag, rest) = rest.split_at_mut(size);
         let (mask, cap) = rest.split_at(size);
+        if !valid_mask(n, axis, mask) {
+            return -3;
+        }
         for i in 0..size {
-            if mask[i] != 0. && (axis == 3 || real[i] != 0. || imag[i] != 0.) {
+            if mask[i] != 0. && (real[i] != 0. || imag[i] != 0.) {
                 return -3;
             }
-            real[i] *= cap[i];
-            imag[i] *= cap[i];
         }
-        if axis == 3 {
-            box_drift(n, real, imag, lambda);
+        Boundary::new(n, axis, lambda, mask).step(real, imag, cap);
+        if real.iter().chain(imag.iter()).all(|x| x.is_finite()) {
+            0
         } else {
-            slit_drift(n, axis, lambda, real, imag, mask);
+            -4
         }
-        for i in 0..size {
-            real[i] *= cap[i];
-            imag[i] *= cap[i];
-            if !real[i].is_finite() || !imag[i].is_finite() {
-                return -4;
-            }
-        }
-        0
     })
 }
 
@@ -169,8 +268,13 @@ mod tests {
         assert_eq!(step(&mut data[1..], 0, LAMBDA), -2);
         data[2 * SIZE] = 1.;
         assert_eq!(step(&mut data, 3, LAMBDA), -3);
+        assert_eq!(step(&mut data, 0, LAMBDA), -3);
+        for z in 0..N {
+            data[2 * SIZE + z * N * N] = 1.;
+        }
         data[SIZE] = 1.;
         assert_eq!(step(&mut data, 0, LAMBDA), -3);
+        data[2 * SIZE..3 * SIZE].fill(0.);
         data[2 * SIZE] = 0.;
         data[3 * SIZE] = f64::NAN;
         assert_eq!(step(&mut data, 0, LAMBDA), -4);

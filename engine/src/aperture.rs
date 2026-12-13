@@ -21,9 +21,10 @@ impl Complex {
 // the diagonal of D is 2 plus 1 for each adjacent hard face
 // solve (I + (-1/12 + ia)D) w = Dψ, then ψ ← ψ - 2ia w.
 // each connected line has zero flux through both ends.
+#[derive(Clone)]
 pub(super) struct Line {
-    a: f64,
-    factors: Vec<(Complex, Complex)>,
+    pub(super) a: f64,
+    pub(super) factors: Vec<(Complex, Complex)>,
 }
 
 impl Line {

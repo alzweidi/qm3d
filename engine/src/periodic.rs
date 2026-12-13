@@ -3,22 +3,25 @@
 //! use the same field samples, absorption and signed substeps
 use std::f64::consts::TAU;
 
-const MAX: usize = 128;
+pub(crate) mod lines;
 
-struct Plan {
+const MAX: usize = 256;
+
+#[derive(Clone)]
+pub(crate) struct Plan {
     n: usize,
-    reversed: [usize; MAX],
-    roots: [(f64, f64); MAX / 2],
+    pub(crate) reversed: [usize; MAX],
+    roots: [(f64, f64); MAX],
 }
 
 impl Plan {
-    fn new(n: usize) -> Self {
+    pub(crate) fn new(n: usize) -> Self {
         let mut reversed = [0; MAX];
         for (i, index) in reversed[..n].iter_mut().enumerate() {
             *index = i.reverse_bits() >> (usize::BITS - n.ilog2());
         }
-        let mut roots = [(0., 0.); MAX / 2];
-        for (i, z) in roots[..n / 2].iter_mut().enumerate() {
+        let mut roots = [(0., 0.); MAX];
+        for (i, z) in roots[..n * 3 / 4].iter_mut().enumerate() {
             let (s, c) = (-TAU * i as f64 / n as f64).sin_cos();
             *z = (c, s);
         }
@@ -40,7 +43,7 @@ impl Plan {
         }
     }
     #[inline(always)]
-    fn butterflies<const N: usize>(&self, x: &mut [(f64, f64)]) {
+    pub(crate) fn butterflies<const N: usize>(&self, x: &mut [(f64, f64)]) {
         let n = N;
         // fixed stage widths let the compiler remove the block divisions
         for pair in x[..n].as_chunks_mut::<2>().0 {
@@ -66,46 +69,36 @@ impl Plan {
         if n >= 128 {
             self.stage::<64, N>(&mut x[..n]);
         }
+        if n >= 256 {
+            self.stage::<128, N>(&mut x[..n]);
+        }
     }
-    fn transform(&self, real: &mut [f64], imag: &mut [f64], inverse: bool) {
+    pub(crate) fn transform(&self, real: &mut [f64], imag: &mut [f64], inverse: bool) {
         match self.n {
-            64 => self.transform_n::<64>(real, imag, inverse),
-            32 => self.transform_n::<32>(real, imag, inverse),
-            16 => self.transform_n::<16>(real, imag, inverse),
-            8 => self.transform_n::<8>(real, imag, inverse),
-            4 => self.transform_n::<4>(real, imag, inverse),
-            2 => self.transform_n::<2>(real, imag, inverse),
+            2 => self.cube::<2>(real, imag, inverse),
+            4 => self.cube::<4>(real, imag, inverse),
+            8 => self.cube::<8>(real, imag, inverse),
+            16 => self.cube::<16>(real, imag, inverse),
+            32 => self.cube::<32>(real, imag, inverse),
+            64 => self.cube::<64>(real, imag, inverse),
+            128 => self.cube::<128>(real, imag, inverse),
+            256 => self.cube::<256>(real, imag, inverse),
             _ => unreachable!(),
         }
     }
-    fn transform_n<const N: usize>(&self, real: &mut [f64], imag: &mut [f64], inverse: bool) {
-        let n = N;
-        let mut x = [(0., 0.); MAX];
-        let sign = if inverse { -1. } else { 1. };
-        let scale = if inverse { 1. / n as f64 } else { 1. };
-        for stride in [1, n, n * n] {
-            for line in 0..n * n {
-                let start = line % stride + (line / stride) * n * stride;
-                // gather in bit-reversed order. inverse lines use conj(FFT(conj(x)))/n
-                for (j, &k) in self.reversed[..n].iter().enumerate() {
-                    let i = start + stride * j;
-                    x[k] = (real[i], sign * imag[i]);
-                }
-                self.butterflies::<N>(&mut x);
-                for (j, &(a, b)) in x[..n].iter().enumerate() {
-                    let i = start + stride * j;
-                    real[i] = a * scale;
-                    imag[i] = b * (sign * scale);
-                }
-            }
-        }
-    }
+}
+
+pub fn fft3d(real: &mut [f64], imag: &mut [f64], n: usize, inverse: bool) {
+    assert!(n.is_power_of_two() && (2..=MAX).contains(&n));
+    assert_eq!((real.len(), imag.len()), (n.pow(3), n.pow(3)));
+    Plan::new(n).transform(real, imag, inverse);
 }
 
 // the odd extension puts a zero on each face. conjugate on the way
 // back while permuting the samples.
 pub(super) fn box_drift(n: usize, real: &mut [f64], imag: &mut [f64], lambda: f64) {
     match n {
+        128 => box_lines::<256>(real, imag, lambda),
         64 => box_lines::<128>(real, imag, lambda),
         32 => box_lines::<64>(real, imag, lambda),
         16 => box_lines::<32>(real, imag, lambda),
@@ -157,17 +150,20 @@ fn multiply(real: &mut [f64], imag: &mut [f64], factors: &[f64]) {
     }
 }
 
+impl Plan {
+    pub(crate) fn step(&self, real: &mut [f64], imag: &mut [f64], kick: &[f64], drift: &[f64]) {
+        multiply(real, imag, kick);
+        self.drift(real, imag, drift);
+        multiply(real, imag, kick);
+    }
+}
+
 fn split_step(n: usize, data: &mut [f64]) -> i32 {
     let size = n * n * n;
     let (real, rest) = data.split_at_mut(size);
     let (imag, rest) = rest.split_at_mut(size);
     let (kick, drift) = rest.split_at(2 * size);
-    let plan = Plan::new(n);
-    multiply(real, imag, kick);
-    plan.transform(real, imag, false);
-    multiply(real, imag, drift);
-    plan.transform(real, imag, true);
-    multiply(real, imag, kick);
+    Plan::new(n).step(real, imag, kick, drift);
     if real.iter().chain(imag.iter()).all(|x| x.is_finite()) {
         0
     } else {
@@ -177,7 +173,7 @@ fn split_step(n: usize, data: &mut [f64]) -> i32 {
 
 #[no_mangle]
 pub extern "C" fn periodic(n: usize, ptr: *mut f64, count: usize) -> i32 {
-    if !(2..=64).contains(&n) || !n.is_power_of_two() || count != 6 * n.pow(3) {
+    if !(2..=128).contains(&n) || !n.is_power_of_two() || count != 6 * n.pow(3) {
         return -2;
     }
     crate::with_buffer(ptr, count, |data| split_step(n, data))
@@ -256,7 +252,8 @@ mod tests {
         let count = 6 * 2usize.pow(3);
         let handle = crate::alloc(count);
         assert_eq!(periodic(3, handle, 6 * 27), -2);
-        assert_eq!(periodic(128, handle, 6 * 128usize.pow(3)), -2);
+        assert_eq!(periodic(128, handle, 6 * 128usize.pow(3)), -1);
+        assert_eq!(periodic(256, handle, 6 * 256usize.pow(3)), -2);
         assert_eq!(periodic(2, handle, count - 1), -2);
         assert_eq!(periodic(2, std::ptr::null_mut(), count), -1);
         crate::with_buffer(handle, count, |data| {

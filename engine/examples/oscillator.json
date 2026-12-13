@@ -1,0 +1,12 @@
+{
+  "n": 32,
+  "length": 12,
+  "dt": 0.002,
+  "steps": 100,
+  "order": 4,
+  "model": {
+    "id": "harmonic",
+    "params": { "omegaX": 1, "omegaY": 1.25, "omegaZ": 1.5 }
+  },
+  "initial": { "kind": "oscillator", "numbers": [1, 0, 0] }
+}

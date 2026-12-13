@@ -2,7 +2,7 @@ import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } fro
 import Controls, { potentials, defaultModel } from './controls.jsx';
 import { Header, PhaseKey, Transport, ViewTools, WavePicker } from './workspace.jsx';
 import { seedWave } from '../initialStates.js';
-import { checkedTime } from '../lab/clock.js';
+import { checkedTime, MAX_TIME } from '../lab/clock.js';
 import { createVolume } from '../rendering/volume.js';
 import { attachProbe } from '../rendering/probe.js';
 import { runFFTSelfTests } from '../physics/fft.js';
@@ -625,14 +625,25 @@ export default function QuantumWaveEngine() {
     let stop = false;
     try {
       if (evolution.error) throw new Error(evolution.error);
-      for (let s = 0; s < steps; s++) {
-        checkedTime(elapsedRef.current + dt);
-        elapsedRef.current = evolution.step(psiReRef.current, psiImRef.current, elapsedRef.current);
+      const limit = Math.min(steps, flightRef.current?.remaining ?? steps);
+      for (let s = 0; s < limit;) {
+        // keep each successful step if a driven field hits a singularity or the clock reaches its limit.
+        let count = 1, end = checkedTime(elapsedRef.current + dt);
+        if (!evolution.dynamic) {
+          while (s + count < limit && end + dt <= MAX_TIME) {
+            end += dt;
+            count++;
+          }
+        }
+        elapsedRef.current = evolution.advance(psiReRef.current, psiImRef.current, elapsedRef.current, count);
+        s += count;
         if (beamModelRef.current && beamModelRef.current !== model) beamModelRef.current = changedWall;
-        if (flightRef.current && --flightRef.current.remaining === 0) {
-          flightRef.current = null;
-          stop = true;
-          break;
+        if (flightRef.current) {
+          flightRef.current.remaining -= count;
+          if (!flightRef.current.remaining) {
+            flightRef.current = null;
+            stop = true;
+          }
         }
       }
       setPhysicsError('');

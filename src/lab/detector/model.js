@@ -1,3 +1,5 @@
+import { diffractionScreen, positionPixels, fireBatch } from '../../engine/diagnostics.js';
+
 // screen coordinates in mm, increasing right and up.
 // each pixel stores a probability per trial. a trial can miss the screen.
 function screen(probabilities, columns, rows, width, height, horizontal, vertical) {
@@ -48,6 +50,8 @@ export function visibility({ paths, distinguishability, decoherence }) {
 export function diffraction({ resolution, separation, phase, ...tags }) {
   const contrast = visibility(tags);
   const columns = resolution, rows = resolution / 2;
+  const pixels = diffractionScreen(columns, separation, phase, contrast);
+  if (pixels) return screen(pixels, columns, rows, 1.5, 0.75, 'x', 'y');
   const px = integrate(columns, 2.4, u =>
     envelope(u) * (1 + contrast * Math.cos(2 * Math.PI * separation * u - phase)));
   const py = integrate(rows, 1.8, envelope);
@@ -72,6 +76,8 @@ export function positionScreen({ N, L, real, imaginary, model }, { axis, slice, 
   const [horizontal, vertical] = model?.id === 'doubleSlit' && model.params?.axis === axis
     ? ['xyz'[(q + 1) % 3], 'xyz'[(q + 2) % 3]]
     : [...'xyz'].filter(key => key !== axis);
+  const pixels = positionPixels(N, real, imaginary, horizontal, vertical, axis, slice, resolution);
+  if (pixels) return screen(pixels, n, n, L, L, horizontal, vertical);
   const stride = { x: 1, y: N, z: N * N };
   const probabilities = new Float64Array(n * n);
   let total = 0;
@@ -104,6 +110,10 @@ export function emptyRun(detector, seed) {
 
 // keep the full Mulberry32 state so batches and single steps give the same sequence
 export function fire(detector, run, efficiency, shots) {
+  // copying the whole screen costs more than a few hundred draws.
+  const batch = shots >= Math.max(512, detector.cumulative.length/8) &&
+    fireBatch(detector, run, efficiency, shots);
+  if (batch) return batch;
   const { cumulative, columns, acceptance } = detector;
   let { hits, state } = run;
   let latest = -1;

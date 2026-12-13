@@ -1,15 +1,9 @@
+import { absorberTrial } from '../../engine/absorber.js';
 import { fft1d_p, makeFFTPlan } from '../../physics/fft.js';
 import { createAbsorbingBoundary, createCoordinateArray, createKSpaceArrays, renormalize } from '../../physics/quantum.js';
 
-// the free wave separates along the three ramps. test normal incidence on
-// one axis so loss at the sides can't hide reflection at the end.
-export function benchmark(snapshot, { mode = Math.round(snapshot.N*0.2), maxWidth = 0.3 } = {}, report = () => {}) {
-  const { N, L, dt, mass, absorbFrac, absorbStrength, absorbing } = snapshot;
-  if (!Number.isInteger(mode) || mode <= 0 || mode >= N/2) throw new RangeError('choose a resolved positive carrier mode');
-  if (!(maxWidth >= 0.1 && maxWidth <= 0.3)) throw new RangeError('choose a layer from 10% to 30%');
-  const dx = L/N, k = 2*Math.PI*mode/L;
-  const steps = Math.ceil(L*mass/(k*dt));
-  if (!Number.isSafeInteger(steps) || steps < 1) throw new RangeError('check the propagation time step');
+function referenceTrial({ N, L, mass, dt }, k, steps) {
+  const dx = L/N;
   const plan = makeFFTPlan(N);
   const coord = createCoordinateArray(N,L);
   const { kx2 } = createKSpaceArrays(N,L);
@@ -25,11 +19,7 @@ export function benchmark(snapshot, { mode = Math.round(snapshot.N*0.2), maxWidt
   imaginary.fill(0, N/2);
   fft1d_p(real, imaginary, true, plan);
   renormalize(real,imaginary,dx);
-  const rows = [];
-  const tested = new Map();
-  function trial(width, strength) {
-    const id = width + '/' + strength;
-    if (tested.has(id)) return tested.get(id);
+  return (width, strength) => {
     // the centre line has no y or z damping
     const start = (N*N + N)*N/2;
     const ramp = createAbsorbingBoundary(N,width).slice(start,start+N);
@@ -60,6 +50,26 @@ export function benchmark(snapshot, { mode = Math.round(snapshot.N*0.2), maxWidt
       else if (i < N/2) forward += amount;
       else backward += amount;
     }
+    return { backward, forward, ambiguous };
+  };
+}
+
+// the free wave separates along the three ramps. test normal incidence on
+// one axis so loss at the sides can't hide reflection at the end.
+export function benchmark(snapshot, { mode = Math.round(snapshot.N*0.2), maxWidth = 0.3 } = {}, report = () => {}) {
+  const { N, L, dt, mass, absorbFrac, absorbStrength, absorbing } = snapshot;
+  if (!Number.isInteger(mode) || mode <= 0 || mode >= N/2) throw new RangeError('choose a resolved positive carrier mode');
+  if (!(maxWidth >= 0.1 && maxWidth <= 0.3)) throw new RangeError('choose a layer from 10% to 30%');
+  const k = 2*Math.PI*mode/L;
+  const steps = Math.ceil(L*mass/(k*dt));
+  if (!Number.isSafeInteger(steps) || steps < 1) throw new RangeError('check the propagation time step');
+  const run = absorberTrial(snapshot, mode) ?? referenceTrial(snapshot, k, steps);
+  const rows = [];
+  const tested = new Map();
+  function trial(width, strength) {
+    const id = width + '/' + strength;
+    if (tested.has(id)) return tested.get(id);
+    const { backward, forward, ambiguous } = run(width, strength);
     const surviving = backward + forward + ambiguous;
     const row = { id, width, strength, backward, forward, ambiguous, surviving, absorbed: Math.max(0,1-surviving) };
     rows.push(row);

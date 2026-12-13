@@ -9,6 +9,8 @@
   },
   "scripts": {
     "engine:build": "node scripts/build-engine.mjs",
+    "engine:bench": "npm run engine:build -- --cli && node scripts/bench-engine.mjs",
+    "engine:bench:all": "npm run engine:bench && node scripts/bench-fields.mjs --native && node scripts/bench-diagnostics.mjs --native && node scripts/bench-methods.mjs --native 16 32 64",
     "engine:test": "node scripts/build-engine.mjs --native-tests",
     "dev": "vite",
     "build": "vite build",

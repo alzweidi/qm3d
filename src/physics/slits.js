@@ -1,3 +1,4 @@
+import { slitMeasure } from '../engine/diagnostics.js';
 import { createPotentialFunction, potentialModels } from './potentials.js';
 
 // launch from negative x. at t = 1.75 the waves overlap before the box edges dominate.
@@ -35,6 +36,9 @@ export function measureSlits(real, imaginary, coord, model) {
   if (real.length !== n**3 || imaginary.length !== n**3) {
     throw new RangeError('expected one complex value per grid cell');
   }
+  // only the x-facing probe benefits from copying the wave to wasm.
+  const reading = q === 0 && slitMeasure(real, imaginary, coord, model);
+  if (reading) return { ...reading, axis, transverse: 'xyz'[u] };
   const potential = createPotentialFunction(slits.id, params, 1, centre);
   const stride = [1, n, n*n];
   const values = screen == null ? null : Array(n).fill(0);

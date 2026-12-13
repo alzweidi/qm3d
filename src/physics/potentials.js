@@ -1,3 +1,4 @@
+import { samplePotential } from '../engine/fields.js';
 // distances are in world units so refining the grid preserves the shape.
 // axial models cycle the centred (x, y, z) coordinates into (q, u, v).
 const slider = (key, label, min, max, step, value) => ({ key, label, min, max, step, value });
@@ -181,7 +182,9 @@ function fillGrid(V, coord, n, evaluate) {
 export function buildPotential(V, coord, id, params = {}, mass = 1, centre = [0, 0, 0]) {
   if (V.length !== coord.length ** 3) throw new RangeError('Expected one potential value per grid cell');
   if (!coord.length || !coord.every(Number.isFinite)) throw new RangeError('Expected finite grid coordinates');
-  fillGrid(V, coord, coord.length, createPotentialFunction(id, params, mass, centre));
+  if (!samplePotential(V, coord, { id, params, centre }, mass)) {
+    fillGrid(V, coord, coord.length, createPotentialFunction(id, params, mass, centre));
+  }
 }
 
 // the old plane barrier fills the positive half-space. the barrier model above has finite width.

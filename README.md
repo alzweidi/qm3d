@@ -40,7 +40,18 @@ npm ci
 npm run dev
 ```
 
-open the printed localhost url. vite builds the dependency-free [rust crate](./engine/) for the browser on startup, builds and tests. after editing rust, run `npm run engine:build` or restart vite. run `npm run engine:test` to test the native kernels. [validation and limits](./usage/validation.md) includes the longer checks.
+open the printed localhost url. vite builds the [rust library](./engine/) for the browser on startup, builds and tests. the wasm target uses only the rust standard library. after editing rust, run `npm run engine:build` or restart vite. run `npm run engine:test` to test the native kernels. [validation and limits](./usage/validation.md) includes the longer checks.
+
+### run without the browser
+
+the [standalone engine](./engine/README.md) runs from a rust project or the command line. the cli accepts one json job or a batch, and can return the full complex wave for a later run.
+
+```sh
+cargo build --release --locked --manifest-path engine/Cargo.toml --bin qm3d-cli
+engine/target/release/qm3d-cli engine/examples/oscillator.json
+```
+
+the oscillator example should return energy close to 2.875 and probability close to one. see [speed and accuracy checks](./usage/validation.md#engine-benchmarks) to compare against javascript.
 
 try the [guided experiments](./usage.md) or read the [physics reference](./usage/concepts.md) for equations and numerical limitations.
 
@@ -183,7 +194,7 @@ these results describe one smooth test case. the test sets Δt directly, beyond 
 ## dev notes
 
 - react + three.js + vite + tailwind.
-- on 32³ and 64³ the live simulator uses [rust compiled to webassembly](./engine/src/) for periodic, infinite-cube and slit propagation. the [javascript implementation](./src/physics/) supplies a fallback and independent checks. **lab → notebook** identifies the active backend. the cpu uses double precision. webgpu has its own single-precision shader kernels.
+- on 32³ and 64³ the live simulator uses [rust compiled to webassembly](./engine/src/) for preparation, field sampling, periodic and hard-wall propagation, measurements and the larger lab calculations. the [javascript implementation](./src/physics/) supplies a fallback and independent checks. **lab → notebook** identifies the active backend. the cpu uses double precision. webgpu has its own single-precision shader kernels.
 - the periodic solver uses a radix-2 fft with round-trip tests. each axis uses `k = 2πj / L` with `j = 0, …, N/2 − 1, −N/2, …, −1`. the propagator caches kinetic and static potential factors. a time-dependent potential is sampled again for each step.
 - the periodic 32³ grid is reconstructed on a 64³ display lattice using its periodic fourier modes. this improves sampling between grid points without introducing new physical frequencies. the 64³ solver grid is drawn at native resolution.
 - hard-wall slices and volumes interpolate density separately from phase on the native grid. projections treat excluded cells as solid. the current follows the discrete continuity equation with zero normal flux through solid faces.

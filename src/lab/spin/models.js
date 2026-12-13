@@ -73,6 +73,6 @@ export function spinPair({ theta, phi, visibility, rate, t, alpha, beta }) {
     matrix, correlation,
     outcomes: [joint(1, 1), joint(1, -1), joint(-1, 1), joint(-1, -1)],
     purity: first ** 2 + last ** 2 + 2 * (noise ** 2 + magnitude ** 2),
-    concurrence: probability(2 * (magnitude - noise)),
+    concurrence: probability(2 * (Math.abs(magnitude) - noise)),
   };
 }

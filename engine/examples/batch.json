@@ -1,0 +1,16 @@
+[
+  {
+    "n": 16, "length": 12, "dt": 0.005, "steps": 8,
+    "method": "adaptive", "tolerance": 1e-7,
+    "model": { "id": "custom", "source": "0.5*r^2 + 0.1*x*sin(5*t)" }
+  },
+  {
+    "n": 16, "length": 12, "dt": 0.005, "steps": 8,
+    "method": "chebyshev", "model": { "id": "harmonic" }
+  },
+  {
+    "n": 16, "length": 12, "method": "spectrum",
+    "model": { "id": "free", "hardWall": true },
+    "count": 4, "tolerance": 1e-9
+  }
+]

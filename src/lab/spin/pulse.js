@@ -1,3 +1,4 @@
+import { spinPulse, spinLayers, spinProject } from '../../engine/diagnostics.js';
 import { checkedTime } from '../clock.js';
 import { calculateNorm, createCoordinateArray } from '../../physics/quantum.js';
 import { fft1d } from '../../physics/fft.js';
@@ -105,10 +106,12 @@ export function pulse(snapshot, { shift, steps }, progress) {
   const dx = L / N, dv = dx ** 3;
   if (!Number.isInteger(shift) || Math.abs(shift) > N / 4 ||
       !Number.isInteger(steps) || steps < 0 || steps > 128) throw new Error('invalid pulse settings');
-  const initial = calculateNorm(real, imaginary, dv);
+  const prepared = spinPulse(snapshot, shift, steps);
+  const initial = prepared?.initial ?? calculateNorm(real, imaginary, dv);
   if (!Number.isFinite(initial) || initial <= floor) throw new Error('too little probability remains. prepare a new wave.');
-  const limit = atLimit(snapshot, shift);
-  const up = kick(snapshot, shift), down = kick(snapshot, -shift);
+  const limit = prepared?.limit ?? atLimit(snapshot, shift);
+  const up = prepared?.up ?? kick(snapshot, shift);
+  const down = prepared?.down ?? kick(snapshot, -shift);
   let time = snapshot.time;
   if (steps) {
     const evolution = propagator(snapshot);
@@ -120,7 +123,7 @@ export function pulse(snapshot, { shift, steps }, progress) {
       progress?.(step + 1);
     }
   }
-  const cells = layers(N, dv, up, down);
+  const cells = prepared?.cells ?? spinLayers(N, dx, up, down) ?? layers(N, dv, up, down);
   return { up, down, time, initial, cells, limit, dx, shift };
 }
 
@@ -187,6 +190,8 @@ export function project(result, spin, angle, sign) {
     u = b*pivot;
     v = 0;
   }
+  const projected = spinProject(dx, up, down, x, y, u, v);
+  if (projected) return { wave: sign === 1 ? 'spin +' : 'spin −', time, ...projected };
   const real = new Float64Array(up.real.length), imaginary = new Float64Array(real.length);
   for (let i = 0; i < real.length; i++) {
     real[i] = x*up.real[i] - y*up.imaginary[i] + u*down.real[i] - v*down.imaginary[i];

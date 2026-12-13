@@ -65,6 +65,7 @@ beforeAll(() => {
 
 import QuantumWaveEngine from '../../src/components/engine.jsx';
 import * as Vis from '../../src/rendering/visualisation.js';
+import * as Potentials from '../../src/physics/potentials.js';
 import * as Quantum from '../../src/physics/quantum.js';
 
 afterEach(() => {
@@ -182,12 +183,12 @@ describe('QuantumWaveEngine (mocked visualisation)', () => {
   });
 
   it('rebuilds the selected potential in world coordinates on a resized lattice', () => {
-    const build = vi.spyOn(Quantum, 'buildPotentialExponentials');
+    const build = vi.spyOn(Potentials, 'buildPotential');
     render(<QuantumWaveEngine />);
     clickButton('harmonic');
     setParameter('domain l', 12);
     setParameter('grid n', 64);
-    const [, potential] = build.mock.calls.at(-1);
+    const [potential] = build.mock.calls.at(-1);
     const halfCell = 12 / 128;
     expect(potential).toHaveLength(64 ** 3);
     expect(potential[0]).toBeCloseTo(1.5 * (6 - halfCell) ** 2, 5);

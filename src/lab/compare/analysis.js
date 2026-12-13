@@ -46,21 +46,27 @@ export function makeComparison(snapshot, alternate) {
     const wave = { ...snapshot, model, real: snapshot.real.slice(), imaginary: snapshot.imaginary.slice() };
     return { wave, evolution: propagator(wave) };
   });
+  const [a, b] = systems;
+  const real = new Float64Array(a.wave.real.length), imaginary = new Float64Array(real.length);
   return {
     step(n) {
-      for (let i = 0; i < n; i++) {
-        // discard both waves if either step fails so their clocks can't diverge
-        const next = checkedTime(time + snapshot.dt);
-        for (const { wave, evolution } of systems) evolution.step(wave.real, wave.imaginary, time);
-        time = next;
-      }
+      if (!Number.isSafeInteger(n) || n < 0 || n > 8192) throw new RangeError('invalid step count');
+      let next = time;
+      for (let i = 0; i < n; i++) next = checkedTime(next + snapshot.dt);
+      // only publish the first wave if the second reaches the same instant.
+      real.set(a.wave.real);
+      imaginary.set(a.wave.imaginary);
+      a.evolution.advance(real, imaginary, time, n);
+      b.evolution.advance(b.wave.real, b.wave.imaginary, time, n);
+      a.wave.real.set(real);
+      a.wave.imaginary.set(imaginary);
+      time = next;
     },
     state(i) {
       const { real, imaginary, model } = systems[i].wave;
       return { real, imaginary, time, model };
     },
     frame({ view, axis, depth }) {
-      const [a, b] = systems;
       const surfaces = view === 'landscape';
       const left = surfaces ? landscape(a.evolution.sample(time), snapshot.N, axis, depth) : projection(a.wave, axis, false);
       const right = surfaces ? landscape(b.evolution.sample(time), snapshot.N, axis, depth)

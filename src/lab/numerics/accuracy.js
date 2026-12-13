@@ -1,3 +1,4 @@
+import { rustAdaptive, rustTransfer } from '../../engine/methods.js';
 import { prepareOscillator } from '../../physics/oscillator.js';
 import { createObservables } from '../../physics/observables.js';
 import { measureSlits, slitExperiment } from '../../physics/slits.js';
@@ -25,6 +26,8 @@ function transform({ real, imaginary }, N, inverse) {
 export function resizeWave(input, from, to) {
   const n = Math.min(from,to), m = Math.max(from,to);
   if (m !== n*2 || n < 4 || m > 128 || (n & (n-1))) throw new RangeError('choose adjacent grids up to 128³');
+  const rust = rustTransfer(input,from,to);
+  if (rust) return rust;
   const source = copyWave(input);
   transform(source, from, false);
   const real = new Float64Array(to**3), imaginary = new Float64Array(to**3);
@@ -202,9 +205,11 @@ export function convergence(snapshot, { steps = 8, refine = false } = {}, report
     const coord = createCoordinateArray(size,L);
     const solver = createEvolution(coord,L,{ ...configs.get(size), dt:h });
     const wave = copyWave(source);
-    for (let i = 0; i < steps*division; i++) {
-      solver.step(wave.real,wave.imaginary,time+i*h);
-      done += cost(size);
+    for (let i = 0; i < steps*division;) {
+      const count = config.dynamic ? 1 : Math.min(16,steps*division-i);
+      solver.advance(wave.real,wave.imaginary,time+i*h,count);
+      i += count;
+      done += cost(size)*count;
       report({ progress:done/total, stage:`${size}³ · Δt / ${division}` });
     }
     if (measure) {
@@ -300,6 +305,10 @@ export function adaptive(snapshot, { steps = 8, tolerance = 1e-6, maxAttempts = 
   if (!(tolerance > 0 && Number.isFinite(tolerance))) throw new RangeError('choose a positive local tolerance');
   const { N, L, dt, time } = snapshot;
   const config = options(snapshot);
+  const rust = rustAdaptive(snapshot,config,{ steps, tolerance, maxAttempts },report);
+  if (rust) return {
+    ...rust, probe:probePotential(snapshot), probability:calculateNorm(rust.real,rust.imaginary,(L/N)**3),
+  };
   const coord = createCoordinateArray(N,L);
   const duration = steps*dt;
   const trials = [];

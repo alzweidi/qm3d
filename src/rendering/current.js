@@ -1,3 +1,4 @@
+import { current as rustCurrent } from '../engine/diagnostics.js';
 import { createSpectralCurrent } from './spectralCurrent.js';
 
 // a fixed Halton sequence in probability coordinates tracks the wave without reseeding each frame
@@ -59,7 +60,7 @@ export function createCurrentLines(n, L, count = 512, segments = 24) {
       }
       planes[z] = plane;
     }
-    if (peak > 0 && !confined) {
+    if (peak > 0 && !confined && !rustCurrent(n, L, real, imag, jx, jy, jz)) {
       for (let a = 0; a < n; a++) {
         for (let b = 0; b < n; b++) {
           current(real, imag, a*stride + b*n, 1, jx);

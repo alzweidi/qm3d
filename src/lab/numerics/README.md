@@ -58,7 +58,7 @@ this checks a single time and skips the boundary half-cells. it gives no upper b
 
 start with **accuracy → long run** and choose 32 to 8192 steps. this check uses independent copies of the paused wave on its original spatial grid. it tracks the original integrator at Δt and Δt/2 over 16 equally spaced checkpoints. each comparison includes all the complex cells. the step gap is the L² distance divided by the initial wave norm. the aligned column removes one overall phase. no path renormalises the wave. the chart displays differences down to 10⁻¹⁶. the report retains the computed values.
 
-the browser worker uses rust through webassembly for periodic and hard-wall split steps on 32³ and 64³, with javascript as a fallback. the independent chebyshev reference runs in javascript. the `splitBackend` entry in a long-run report identifies the backend used for the split steps. the ordinary command-line benchmark and unit tests use javascript. all paths here use double precision.
+the browser worker uses rust through webassembly for adaptive trials, fourier grid transfers, off-grid potential probes, absorber trials and both the split and chebyshev propagators. the `splitBackend` entry identifies the backend of the split steps. javascript handles checkpoints, reports and the independent fallback implementations. if webassembly cannot load or an adaptive model cannot be encoded, the corresponding javascript solver remains available. both use double precision.
 
 - **closed, static systems** compare the split solutions with a separate time propagator. free space and constant fields use a single elapsed-time fourier phase per mode. the empty infinite cube uses sine phases. the other static models can use the full-hamiltonian calculation below. the energy drift is the maximum absolute change in mean energy from the initial reading.
 - **driven fields** can exchange energy. two unequal steps per interval sample other times. the expected leading ratio between the unequal-to-half gap and the full-to-half gap is (1/2 − 1/4)/(1 − 1/4) = 1/3. the check flags values above four times this prediction and 10⁻¹¹. custom fields also receive an off-grid probe in the first step of every checkpoint interval, weighted by the half-step path’s density. the report shows the first probe with invalid samples or the largest rms reading.
@@ -69,7 +69,7 @@ the browser worker uses rust through webassembly for periodic and hard-wall spli
 
 ### unsplit reference for a static hamiltonian
 
-the [chebyshev propagator](./chebyshev.js) applies a polynomial in the full discrete hamiltonian H = T + V. for a periodic cube the kinetic action uses the fourier multiplier |k|²/(2m). hard slits use the same compact kinetic operator as the spectrum, with all solid cells excluded. this calculation shares the discretised hamiltonian with the main engine. agreement isolates errors in the **time evolution** at fixed spatial resolution.
+the [rust chebyshev propagator](../../../engine/src/methods.rs) or its [javascript reference](./chebyshev.js) applies a polynomial in the full discrete hamiltonian H = T + V. for a periodic cube the kinetic action uses the fourier multiplier |k|²/(2m). hard slits use the same compact kinetic operator as the spectrum, with all solid cells excluded. this calculation shares the discretised hamiltonian with the main engine. agreement isolates errors in the **time evolution** at fixed spatial resolution.
 
 the spectrum lies between min V and max V + K. each periodic component has |kᵢ| ≤ π/Δx, so K = 3π²/(2m Δx²). for compact slit boundaries every eigenvalue d of the dimensionless second difference lies in [0,4]. d/(1−d/12) ≤ 6, so K = 18/(2m Δx²) and V = 0 in the allowed region. these bounds hold for the sum even when the directional operators do not commute. using the interval centre c and radius r gives A = (H−cI)/r with spectrum in [−1,1].
 
@@ -81,11 +81,15 @@ the recurrence Tₙ₊₁(A)ψ = 2A Tₙ(A)ψ − Tₙ₋₁(A)ψ uses three rot
 
 ### repeat the checks
 
+run `npm run engine:build` then `node scripts/bench-methods.mjs 16 32` for [cross-backend comparisons](../../../scripts/bench-methods.mjs). add `64` to include 64³, including transfer to 128³. add `--native` after `cargo build --locked --release --manifest-path engine/Cargo.toml --bin qm3d-cli` for the standalone adaptive, chebyshev and spectrum solvers. `--json` writes the raw medians in milliseconds. `QM3D_REPEATS` sets the repetition count, five by default.
+
+the benchmark times javascript and webassembly in node, including solver setup, copies and returned measurements. it alternates their order after two warm-up runs. native times include setup and solving inside the cli, excluding process launch, json and post-run diagnostics. the javascript and webassembly spectrum reports include a high-frequency check and driven runs include the spatial probe, so wall-clock speedups also reflect that extra work. comparisons use complex L² distance with cell volume, absolute energy differences and a residual limit on every level. the benchmark aborts on a silent fallback in a tested solver or a failed comparison. repeated levels may have different orthonormal bases.
+
 [unit tests](../../../tests/unit/longRun.test.js) compare all complex cells against a direct dense exponential on 4³, built from cosine sums with a mixed xy potential. separate tests cover 8192 steps at nyquist, exact revival, closed and open apertures, absorption and an aliased drive. a [browser test](../../../tests/e2e/long-run.spec.ts) checks the exported wave fingerprint against the next run’s input after returning to the simulator.
 
-run `node scripts/check-long-run.mjs > long-run.json` from the project root. add `--quick` for 2048 steps or `--wasm` after building the rust engine to use the rust split propagator. both backends compare with the same javascript chebyshev evolution. the script prepares |0, 0, 0⟩ on 32³ with mass 1, unit trap frequencies, time step 0.08 Δx² and absorption off. it reruns the same preparation with both splitting orders. the unbounded oscillator energy is 1.5.
+run `node scripts/check-long-run.mjs > long-run.json` from the project root. add `--quick` for 2048 steps or `--wasm` after building the rust engine to use rust for both propagators. the default runs both in javascript. the script prepares |0, 0, 0⟩ on 32³ with mass 1, unit trap frequencies, time step 0.08 Δx² and absorption off. it reruns the same preparation with both splitting orders. the unbounded oscillator energy is 1.5.
 
-measured 13 december 2026. these are final relative wave differences against the unsplit reference and the return error for the nominal step. the two box lengths describe different calculations.
+the 2048-step measurements from 13 december 2026 used the javascript chebyshev propagator for both backends. the 8192-step measurements use each backend’s own chebyshev propagator. these are final relative wave differences against the unsplit reference and the return error for the nominal step. the two box lengths describe different calculations.
 
 | backend | L | steps | order | Δt error | Δt/2 error | round trip |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
@@ -94,9 +98,9 @@ measured 13 december 2026. these are final relative wave differences against the
 | javascript | 12 | 2048 | 4 | 3.66222 × 10⁻⁸ | 2.28866 × 10⁻⁹ | 2.86 × 10⁻¹³ |
 | rust / wasm | 12 | 2048 | 4 | 3.66224 × 10⁻⁸ | 2.28914 × 10⁻⁹ | 4.88 × 10⁻¹³ |
 | javascript | 14 | 8192 | 2 | 1.83833 × 10⁻³ | 4.59574 × 10⁻⁴ | 4.45 × 10⁻¹⁴ |
-| rust / wasm | 14 | 8192 | 2 | 1.83833 × 10⁻³ | 4.59574 × 10⁻⁴ | 8.51 × 10⁻¹³ |
+| rust / wasm | 14 | 8192 | 2 | 1.83833 × 10⁻³ | 4.59574 × 10⁻⁴ | 9.41 × 10⁻¹⁴ |
 | javascript | 14 | 8192 | 4 | 6.84249 × 10⁻⁷ | 4.27656 × 10⁻⁸ | 6.16 × 10⁻¹³ |
-| rust / wasm | 14 | 8192 | 4 | 6.84249 × 10⁻⁷ | 4.27658 × 10⁻⁸ | 1.89 × 10⁻¹² |
+| rust / wasm | 14 | 8192 | 4 | 6.84249 × 10⁻⁷ | 4.27657 × 10⁻⁸ | 4.10 × 10⁻¹³ |
 
 the [full rust report](../../../usage/benchmarks/oscillator-8192.json) includes all 16 checkpoints for both splitting orders. at L = 14 and t = 125.44 the chebyshev result differed from the sampled initial state times exp(−1.5it) by 9.40 × 10⁻¹². its largest recorded probability drift was 2.67 × 10⁻¹². the second-order round trip was smaller than the fourth-order one, even though its forward error was over 2600 times larger. these numbers apply to this preparation and domain.
 

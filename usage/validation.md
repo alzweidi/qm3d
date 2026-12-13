@@ -12,9 +12,40 @@ checked 13 december 2026. the results below exercise particular preparations, do
 
 ## numerical engines
 
-the browser uses [rust through webassembly](../engine/src/) for the periodic kinetic and potential steps, infinite-cube drift and hard-slit evolution on the interactive grids. the browser still constructs the potential, validates the field and orchestrates substeps. the [javascript reference](../src/physics/) runs if webassembly fails to load. check **notebook → live solver**. the boson and slit refinement panels require the rust module. graphics and webgpu compute run on separate shader paths.
+[rust](../engine/README.md) owns the double-precision wave, clock, field and propagation operators for each batch. the browser reloads the caller’s wave at the start of each batch, including changes from the timeline, and only copies results back when the batch succeeds. periodic transforms work on pairs of lines. the last forward axis, kinetic phase and first inverse axis share the same line buffers. the hard-slit solver groups open intervals by length and reuses the tridiagonal factors.
+
+the same library supports the standalone cli and webassembly. the browser also uses rust for state preparation, observables, probability currents, spin pulses, detector calculations, grid transfer, adaptive steps, off-grid probes, absorber trials, chebyshev evolution and the eigensolver. javascript still runs the interface, reports, scalar spin controls, smaller detector batches and y/z slit probes. the [javascript solver](../src/physics/) provides the independent comparison and the fallback for browsers without wasm simd. **notebook → live solver** shows the active propagator. the boson and slit refinement panels require wasm. webgpu uses separate single-precision shaders and a memory-bounded javascript reference at 128³ and 256³.
 
 [backend tests](../tests/unit/wasm.test.js) compare every cell, including complex phase, after advancing identical inputs. the cases include time-dependent potentials, absorption, a fourth-order composition, three wall orientations and two sizes of infinite cube. the [continuation tests](../tests/e2e/notebook.spec.ts) check bitwise equality when moving a paused field to the cpu worker and back on the same browser. matching implementations can share errors. analytic cases, independent discretisations and refinement test different questions.
+
+## engine benchmarks
+
+these are local measurements on an apple m5 pro, 13 december 2026. each entry is median milliseconds per step on a 64³ grid. chromium 160 ran javascript and wasm in alternating order. each timed batch takes four steps from the same wave. the browser times include the wave copies. native times cover `Simulation::advance` and exclude cli startup, json, preparation and final measurements. the [benchmark](../scripts/bench-engine.mjs) warms each path and takes nine samples. timings vary with the machine, browser and other work on the system.
+
+| 64³ case | javascript | wasm | native rust | wasm speedup |
+| --- | ---: | ---: | ---: | ---: |
+| free | 12.20 | 7.28 | 7.57 | 1.68× |
+| harmonic | 12.28 | 7.05 | 8.68 | 1.74× |
+| harmonic, fourth order | 36.85 | 21.45 | 23.39 | 1.72× |
+| driven field | 26.70 | 12.48 | 11.02 | 2.14× |
+| barrier with absorption | 12.20 | 7.20 | 7.95 | 1.69× |
+| infinite cube | 54.68 | 16.75 | 18.61 | 3.26× |
+| hard double slit | 12.70 | 6.48 | 6.11 | 1.96× |
+
+the [32³ and 64³ results](./benchmarks/engine-chromium.json) and [128³ node results](./benchmarks/engine-128.json) cover seven cases each. the 128³ test uses five samples of two steps. across all three grids, the largest relative complex L² distance to javascript was below 2.7 × 10⁻¹⁴. this retains global phase and absorption. the benchmark checks exact clock agreement and requires both relative wave and probability differences below 10⁻¹². a shared discretisation error can pass all three checks.
+
+a timing check also ran concurrently with the browser tests and the long javascript run. native harmonic evolution on 64³ took 21.37 ms per step against 19.17 ms in node in that run. both repeats with those jobs stopped passed all 14 timing comparisons. treat the medians as local measurements, especially when sharing a cpu.
+
+the [scientific solver measurements](./benchmarks/methods.json) used three timed samples at 16³, 32³ and 64³. they cover the hamiltonian action, confined energy, grid transfer, adaptive runs, chebyshev propagation and spectra. for the eigenproblem, compare energies and residuals since degenerate modes allow multiple equivalent bases. see the [solver benchmarks](../src/lab/numerics/README.md#repeat-the-checks) and [diagnostics](../engine/diagnostics.md) for what each timing includes.
+
+```sh
+npm run engine:bench
+node scripts/bench-engine.mjs --browser --strict
+node scripts/bench-engine.mjs --large
+npm run engine:bench:all
+```
+
+`--browser` requires playwright chromium. `--large` uses node and exports dense 128³ waves. `--strict` fails when either rust median exceeds javascript. use it on a quiet machine. ci checks numerical tolerances and archives the timings without a wall-clock threshold on shared runners.
 
 ## a trap that fooled a residual check
 
@@ -115,7 +146,7 @@ doubling the box at strength 8 moves the observed probability by 0.096 percentag
 
 ## repeat the ci checks
 
-each push and pull request runs the native tests, lint, a production build, unit and component tests, browser tests and numerical comparisons. the coverage report includes every javascript and jsx file in `src`. [vitest](../vite.config.js) requires 100% of lines, branches, statements and functions in the physics modules and 100% of lines in the worker entry points. the native report counts the rust test harness, including tests in the source files, with a 90% line threshold. neither report measures the accuracy of the solver.
+each push and pull request runs the native tests, lint, a production build, unit and component tests, browser tests and numerical comparisons. the coverage report includes every javascript and jsx file in `src`. [vitest](../vite.config.js) requires 100% of lines, branches, statements and functions in the physics modules and 100% of lines in the worker entry points. native coverage counts the tests in each source file and enforces 90% line coverage separately for the rust library and cli. neither report measures the accuracy of the solver.
 
 ```sh
 rustup target add wasm32-unknown-unknown
@@ -134,6 +165,9 @@ repeat with 2/4, 3/4 and 4/4 for the other shards. the browser tests use the pro
 with python 3.12 and numpy 2.5.2 on the path, run the numerical checks after building the engine.
 
 ```sh
+cargo build --release --locked --manifest-path engine/Cargo.toml --bin qm3d-cli
+node scripts/bench-engine.mjs --ci --json
+QM3D_REPEATS=3 node scripts/bench-methods.mjs --native --json 16
 node scripts/check-chain.mjs
 python3 scripts/check-walls.py --ci
 node scripts/check-slit-transfer.mjs

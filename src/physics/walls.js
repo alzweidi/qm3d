@@ -1,8 +1,10 @@
 // hard faces fall between cell centres. blocked cells have no degrees of freedom.
+import { rustAction, rustEnergy } from '../engine/methods.js';
 import { confinedStep } from '../engine/periodic.js';
+import { current as rustCurrent } from '../engine/diagnostics.js';
 import { fft1d } from './fft.js';
 import { buildPotential } from './potentials.js';
-import { calculateNorm, createAbsorbingBoundary, renormalize } from './quantum.js';
+import { calculateNorm, createAbsorbingBoundary, renormalize, validateDomainSize, validateGridSize } from './quantum.js';
 
 export function wallMask(coord, model) {
   const mask = new Float64Array(coord.length ** 3);
@@ -16,8 +18,8 @@ export function wallMask(coord, model) {
 // apply the same half-cosine taper once at launch for every opening.
 // keep its physical width fixed under refinement.
 export function confineIncident(real, imaginary, coord, L, model) {
-  const n = coord.length, q = 'xyz'.indexOf(model.params.axis);
-  const edge = model.centre[q] - model.params.width / 2;
+  const n = coord.length, q = 'xyz'.indexOf(model.params?.axis ?? 'x');
+  const edge = (model.centre?.[q] ?? 0) - (model.params?.width ?? 1) / 2;
   const window = coord.map(x => Math.sin(Math.PI * Math.min(0.5, Math.max(0, edge - x))) ** 2);
   const stride = n ** q;
   for (let i = 0; i < real.length; i++) {
@@ -150,10 +152,18 @@ function slitAxis(n, dx, mass, h, axis, mask) {
 }
 
 export function hardEvolution(coord, L, model, mass, dt, width, strength) {
+  validateDomainSize(L, 'hardEvolution');
+  validateGridSize(coord.length);
   const n = coord.length, dx = L/n, mask = wallMask(coord, model);
   const cap = width > 0 && strength > 0 ? createAbsorbingBoundary(n, width).map(w => Math.exp(-dt*strength*w/2)) : null;
+  // callers can construct a confined solver without setting the UI's hardWall flag.
+  const hamiltonian = { N:n, L, mass, model:{ id:model.id, hardWall:true } };
   const box = model.id === 'free';
-  const q = box ? 0 : 'xyz'.indexOf(model.params.axis);
+  const lambda = dt/(4*mass*dx*dx);
+  if (!Number.isFinite(box ? 2*lambda*Math.PI*Math.PI : 16*lambda*lambda)) {
+    throw new RangeError('invalid grid spacing or time step');
+  }
+  const q = box ? 0 : 'xyz'.indexOf(model.params?.axis ?? 'x');
   const axes = [0, 1, 2].map(i => box ? boxAxis(n, L, mass, dt, i)
     : slitAxis(n, dx, mass, i === 0 ? dt/2 : dt, (q+i)%3, mask));
   // the kinetic term along the slit commutes with the other two
@@ -168,18 +178,21 @@ export function hardEvolution(coord, L, model, mass, dt, width, strength) {
     for (let i = 0; i < mask.length; i++) {
       if (mask[i] && (real[i] !== 0 || imag[i] !== 0)) throw new RangeError('the new hard wall overlaps the wave. launch a fresh beam');
     }
-    if (confinedStep(real, imag, n, box ? 3 : q, dt/(4*mass*dx*dx), mask, cap)) return time + dt;
+    if (confinedStep(real, imag, n, box ? 3 : q, lambda, mask, cap)) return time + dt;
     if (cap) damp(real, imag);
     for (const stage of stages) stage(real, imag, false);
     if (cap) damp(real, imag);
     return time + dt;
   }
   function kinetic(real, imag) {
+    const energy = rustEnergy(hamiltonian,mask,real,imag);
+    if (energy != null) return energy;
     const norm = calculateNorm(real, imag, 1);
     return axes.reduce((sum, apply) => sum + apply(real, imag, true), 0) / norm;
   }
   // the Chebyshev recurrence reuses both output buffers. keep them separate from the inputs.
   function complexAction(real, imaginary, re, im) {
+    if (rustAction(hamiltonian,mask,real,imaginary,re,im)) return;
     re.fill(0);
     im.fill(0);
     const image = { re, im };
@@ -194,6 +207,7 @@ export function hardEvolution(coord, L, model, mass, dt, width, strength) {
   // hard faces have zero flux. average adjacent faces for display.
   let scratch;
   function current(real, imag, jx, jy, jz) {
+    if (rustCurrent(n, L, real, imag, jx, jy, jz, mass, mask, box)) return mask;
     scratch ??= { re: new Float64Array(real.length), im: new Float64Array(real.length) };
     const { re, im } = scratch;
     for (let axis = 0; axis < 3; axis++) {

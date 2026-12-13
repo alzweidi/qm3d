@@ -28,7 +28,8 @@ describe('rust / wasm periodic engine',()=>{
     }
     const ref=run(null), actual=run(wasm);
     expect(periodicBackend(n)).toBe('rust / wasm');
-    expect(periodicBackend(128)).toBe('javascript');
+    expect(periodicBackend(128)).toBe('rust / wasm');
+    expect(periodicBackend(256)).toBe('javascript');
     let diff=0, max=0;
     for(let j=0;j<n**3;j++) {
       const error=Math.hypot(actual.a[j]-ref.a[j],actual.b[j]-ref.b[j]);

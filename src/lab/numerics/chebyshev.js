@@ -1,3 +1,4 @@
+import { rustPolynomial } from '../../engine/methods.js';
 import { fft3d } from '../../physics/fft.js';
 
 // exp(−i α A) = J₀(α) I + 2 Σ (−i)ⁿ Jₙ(α) Tₙ(A) for spectrum(A) ⊂ [−1,1].
@@ -64,6 +65,9 @@ export function chebyshev(snapshot,solver,interval,checkpoints) {
     throw new RangeError('too many hamiltonian applications. reduce the run length or turn off the unsplit reference.');
   }
   const h = interval/pieces;
+  const info = { degree, pieces, actions, interval, centre, radius };
+  const rust = rustPolynomial(snapshot,potential ?? solver.sample(time),h);
+  if (rust) return { advance:rust, info };
   const coefficientsByDegree = coefficients(radius*h);
   const c = Math.cos(centre*h), s = Math.sin(centre*h);
   const kinetic = model.hardWall ? (source,out) => {
@@ -106,5 +110,5 @@ export function chebyshev(snapshot,solver,interval,checkpoints) {
       imaginary[j] = c*y - s*x;
     }
   }
-  return { advance, info:{ degree, pieces, actions, interval, centre, radius } };
+  return { advance, info };
 }

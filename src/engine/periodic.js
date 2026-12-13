@@ -1,16 +1,16 @@
+import { engine, setEngine } from './runtime.js';
 import { timeStep } from '../physics/quantum.js';
 
 // each thread reuses one buffer. synchronous calls copy the result out before the next step.
-let engine;
 let scratch;
 export function installEngine(wasm) {
   if (scratch) engine.release(scratch.ptr, scratch.count);
   scratch = null;
-  engine = wasm;
+  setEngine(wasm);
 }
 
 export function periodicBackend(n) {
-  return engine && n >= 2 && n <= 64 && !(n & (n-1)) ? 'rust / wasm' : 'javascript';
+  return engine && n >= 2 && n <= 128 && !(n & (n-1)) ? 'rust / wasm' : 'javascript';
 }
 
 function workspace(count) {

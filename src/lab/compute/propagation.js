@@ -229,9 +229,12 @@ export function propagateCPU(job, progress) {
     dt, mass, model, width, strength: job.absorbStrength, order,
   });
   let time = job.time;
-  for (let i = 0; i < steps; i++) {
-    time = engine.step(real, imaginary, time);
-    progress(i + 1);
+  // report completed steps only. bound the gap between progress messages on larger grids.
+  const batch = N > 64 ? 1 : N === 64 ? 4 : 16;
+  for (let i = 0; i < steps;) {
+    const count = Math.min(batch, steps-i);
+    time = engine.advance(real, imaginary, time, count);
+    for (let j = 0; j < count; j++) progress(++i);
   }
   const result = collector(job, dt * steps);
   for (let i = 0; i < n; i++) result.sample(i, real[i], imaginary[i]);
