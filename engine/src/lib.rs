@@ -1,4 +1,4 @@
-//! numerical kernels shared by the standalone runner and browser workers
+//! numerical kernels for native checks and browser workers
 //! only buffers owned by this module may cross the ABI
 
 use std::cell::RefCell;
