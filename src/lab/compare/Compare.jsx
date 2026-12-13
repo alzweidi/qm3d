@@ -29,30 +29,42 @@ function Pair({ snapshot, alternate, apply, options, setOptions, reset, select, 
   const range = useMemo(() => frame?.view === 'landscape' ?
     [Math.min(0, frame.left.low, frame.right.low), Math.max(0, frame.left.high, frame.right.high)] : null, [frame]);
   useEffect(() => {
-    const worker = new Worker(new URL('./pair.worker.js', import.meta.url), { type: 'module' });
-    workerRef.current = worker;
+    let worker, live = true;
+    function close() {
+      live = false;
+      workerRef.current = null;
+      worker?.terminate();
+    }
     function failed(message) {
+      if (!live) return;
+      close();
       setPlaying(false);
       setError(message);
-      worker.terminate();
     }
-    worker.onmessage = ({ data }) => {
-      if (data.error) failed(data.error);
-      else if (data.state) applyRef.current({ ...data.state, continuation: true });
-      else setFrame(data.frame);
-    };
-    worker.onerror = () => failed('the comparison worker stopped. reset to try again.');
-    worker.postMessage({ snapshot, alternate });
-    return () => worker.terminate();
+    try {
+      worker = new Worker(new URL('./pair.worker.js', import.meta.url), { type: 'module' });
+      worker.onmessage = ({ data }) => {
+        if (!live) return;
+        if (data.error) failed(data.error);
+        else if (data.state) applyRef.current({ ...data.state, continuation: true });
+        else setFrame(data.frame);
+      };
+      worker.onerror = () => failed('the comparison worker stopped. reset to try again.');
+      worker.postMessage({ snapshot, alternate });
+      workerRef.current = worker;
+    } catch {
+      queueMicrotask(() => failed('could not start the comparison worker. reset to try again.'));
+    }
+    return close;
   }, [snapshot, alternate]);
   useEffect(() => {
-    workerRef.current.postMessage({ options });
+    workerRef.current?.postMessage({ options });
   }, [options]);
   useEffect(() => {
     if (!active || !playing || !ready) return;
     // Back pressure. Issue the next request only after painting the last
     // reply so the worker never queues an unbounded stream of FFTs.
-    const timer = setTimeout(() => workerRef.current.postMessage({ options, steps: batch }), 35);
+    const timer = setTimeout(() => workerRef.current?.postMessage({ options, steps: batch }), 35);
     return () => clearTimeout(timer);
   }, [active, playing, ready, frame, batch, options]);
   const [u, v] = orientation(axis).map(i => 'xyz'[i]);
@@ -65,7 +77,7 @@ function Pair({ snapshot, alternate, apply, options, setOptions, reset, select, 
       <div className="lab-row">
         <button disabled={!!error || !ready} className="lab-primary" onClick={() => setPlaying(!playing)}>{playing ? 'pause' : 'play'}</button>
         <button className="lab-action" disabled={!!error || playing || !ready}
-          onClick={() => workerRef.current.postMessage({ options, steps: 1 })}>one step</button>
+          onClick={() => workerRef.current?.postMessage({ options, steps: 1 })}>one step</button>
         {reset}
         <span className="lab-number">t = {tick(frame?.time ?? snapshot.time)}</span>
       </div>
@@ -116,7 +128,7 @@ function Pair({ snapshot, alternate, apply, options, setOptions, reset, select, 
       <hr />
       <div className="lab-row">
         {(fourier ? [0] : [0, 1]).map(i => <button key={i} className="lab-action" disabled={playing || !!error || !ready}
-          onClick={() => workerRef.current.postMessage({ take: i })}>{fourier ? 'use this wave' : 'use wave ' + 'ab'[i]}</button>)}
+          onClick={() => workerRef.current?.postMessage({ take: i })}>{fourier ? 'use this wave' : 'use wave ' + 'ab'[i]}</button>)}
       </div>
       <p className="lab-note">{fourier ? 'both plots use wave a. ' : 'changing b restarts the pair. '}both runs start at t = {tick(snapshot.time)} with the same simulator wave. pause and use a wave to keep its result.</p>
       {!fourier && snapshot.time > 0 && <p className="lab-note">the change in potential for b happens at this starting time. for a comparison from launch, open the lab at t = 0.</p>}

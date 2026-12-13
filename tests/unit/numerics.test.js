@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { initialConditions } from '../../src/lab/wave.js';
 import { prepareOscillator } from '../../src/physics/oscillator.js';
 import { accuracyReport } from '../../src/lab/numerics/report.js';
+import { MAX_TIME } from '../../src/lab/clock.js';
 import { createEvolution, injectGaussian } from '../../src/physics/evolution.js';
 import { fft1d } from '../../src/physics/fft.js';
 import { calculateNorm, createCoordinateArray, renormalize } from '../../src/physics/quantum.js';
@@ -41,6 +42,13 @@ describe('grid transfer', () => {
 });
 
 describe('propagation accuracy', () => {
+  it.each([adaptive, convergence])('stops %s at the notebook time limit', run => {
+    const s = { ...wave(), time:MAX_TIME-0.125, dt:0.125 };
+    expect(run(s,{steps:1}).time).toBe(MAX_TIME);
+    expect(()=>run(s,{steps:2})).toThrow(/notebook range/);
+    expect(()=>run({...s,time:-0.01},{steps:1})).toThrow(/notebook range/);
+  });
+
   it.each([2,4])('detects splitting order %i in a harmonic potential', order => {
     const s = { ...wave(), order, model:{ id:'harmonic' } };
     const result = convergence(s);
@@ -164,6 +172,19 @@ describe('normal-incidence benchmark', () => {
 });
 
 describe('reference grids and observables', () => {
+  it('detects an absorber missed on 32³ but sampled on 64³', () => {
+    const s = { ...wave(32), order:4, absorbing:true, absorbFrac:0.01, absorbStrength:8 };
+    const r = convergence(s,{steps:1});
+    expect(r.grids.map(g=>[g.size,g.absorbing,g.order])).toEqual([[32,false,4],[64,true,2]]);
+    expect(r.grids[0].values.probability).toBeCloseTo(1,11);
+    expect(r.grids[1].values.probability).toBeLessThan(0.99999);
+    const direct=wave(64);
+    const solver = createEvolution(createCoordinateArray(64,s.L),s.L,
+      {dt:s.dt/4,width:s.absorbFrac,strength:s.absorbStrength,order:2});
+    for (let i=0;i<4;i++) solver.step(direct.real,direct.imaginary,s.time+i*s.dt/4);
+    expect(r.grids[1].values.probability).toBeCloseTo(calculateNorm(direct.real,direct.imaginary,(s.L/64)**3),11);
+  });
+
   it('propagates a mode on three grids against its exact energy, momentum and conserved norm', () => {
     const s = wave(8,[1,-2,1]);
     const progress = [];
@@ -225,6 +246,8 @@ describe('reference grids and observables', () => {
     }
     expect(convergence({...s,mass:3},{steps:1}).preparation).toBe('transferred');
     expect(convergence({...s,absorbing:true,absorbStrength:4,absorbFrac:0.15},{steps:1}).continuumEnergy).toBeNull();
+    // A fine-grid absorber invalidates the closed-trap reference too.
+    expect(convergence({...s,absorbing:true,absorbStrength:4,absorbFrac:0.02},{steps:1}).continuumEnergy).toBeNull();
   });
 
   it('reconstructs a verified packet and measures downstream slit probability on each physical grid', () => {

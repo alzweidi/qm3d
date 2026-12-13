@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { LongRun } from './LongRun.jsx';
 import { exportReport } from './report.js';
 import './numerics.css';
 
@@ -6,7 +7,7 @@ const fmt = x => Number(x.toPrecision(5)).toString();
 const pct = x => fmt(100*x) + '%';
 const error = x => x === 0 ? '0' : x.toExponential(3);
 
-const methods = { convergence:'step & grid', adaptive:'adaptive run', benchmark:'absorber' };
+const methods = { convergence:'step & grid', adaptive:'adaptive run', longRun:'long run', benchmark:'absorber' };
 
 function Endpoints({ result }) {
   const { grids, changes } = result;
@@ -109,6 +110,9 @@ function Comparison({ snapshot, result }) {
     </p>}
     {reference?.shrinking === false && <p className="lab-warning">the spatial gap is not shrinking. check the grid sampling of the potential and the starting wave.</p>}
     {reference?.timeSensitive && <p className="lab-warning">the time step affects the wave more than the finest grid change. reduce Δt and repeat.</p>}
+    {result.grids?.some(g => g.absorbing !== result.grids[0].absorbing) &&
+      <p className="lab-warning">the absorber misses every cell on the coarsest grid. the finer grids can lose probability, which affects the comparison. widen the layer or disable absorption and repeat.
+        {result.grids.some(g => g.order !== order) && ' grids that sample the absorber use second order.'}</p>}
     {result.grids?.some(g => g.values.highK >= 0.01) && <p className="lab-warning">at least one grid has 1% or more of its surviving probability near the momentum limit. inspect the grid values.</p>}
     <p className="lab-note">{sampled ? 'each grid samples the original preparation independently.' :
       'all grids start from the paused field by fourier transfer. finer grids cannot recover detail already lost.'}
@@ -189,21 +193,25 @@ function Absorber({ snapshot, result, apply }) {
   </>;
 }
 
-const panels = { convergence:Comparison, adaptive:AdaptiveRun, benchmark:Absorber };
+const panels = { convergence:Comparison, adaptive:AdaptiveRun, longRun:LongRun, benchmark:Absorber };
 
-export default function Numerics({ snapshot, apply }) {
+export default function Numerics({ snapshot, apply, navigate }) {
   const hardWall = snapshot.model?.hardWall === true;
   const [method, setMethod] = useState(hardWall ? 'adaptive' : 'convergence');
-  const [settings, setSettings] = useState({ steps:8, refine:false, tolerance:1e-6, mode:Math.round(snapshot.N*0.1875), maxWidth:0.3 });
+  const [settings, setSettings] = useState({ steps:8, runSteps:128, unsplit:true, refine:false, tolerance:1e-6, mode:Math.round(snapshot.N*0.1875), maxWidth:0.3 });
   const [busy, setBusy] = useState(!hardWall);
   const [status, setStatus] = useState(null);
   const [result, setResult] = useState(null);
   const [message, setMessage] = useState('');
   const Panel = panels[method];
+  const damped = snapshot.absorbing && snapshot.absorbStrength>0 && snapshot.absorbFrac*snapshot.N>0.5;
+  const closed = !damped && !snapshot.model?.dynamic;
+  const uniform = ['constant','free'].includes(snapshot.model?.id);
   useEffect(() => {
     if (!busy) return;
-    const worker = new Worker(new URL('./numerics.worker.js', import.meta.url), {type:'module'});
-    worker.onmessage = ({data}) => {
+    let worker, live = true;
+    function receive(data) {
+      if (!live) return;
       if (data.status) {
         setStatus(data.status);
         return;
@@ -211,13 +219,16 @@ export default function Numerics({ snapshot, apply }) {
       if (data.result) setResult(data.result);
       if (data.error) setMessage(data.error);
       setBusy(false);
-    };
-    worker.onerror = () => {
-      setMessage('the accuracy worker stopped. try a shorter run.');
-      setBusy(false);
-    };
-    worker.postMessage({ snapshot, settings, method });
-    return () => worker.terminate();
+    }
+    try {
+      worker = new Worker(new URL('./numerics.worker.js', import.meta.url), {type:'module'});
+      worker.onmessage = ({data}) => receive(data);
+      worker.onerror = () => receive({ error:'the accuracy worker stopped. try a shorter run.' });
+      worker.postMessage({ snapshot, settings, method });
+    } catch {
+      queueMicrotask(() => receive({ error:'could not start the accuracy worker in this browser.' }));
+    }
+    return () => { live = false; worker?.terminate(); };
   }, [busy, method, settings, snapshot]);
 
   function reset(run = false) {
@@ -237,22 +248,37 @@ export default function Numerics({ snapshot, apply }) {
 
   return <div className="lab-split numerics">
     <div className="lab-column">
-      <div className="lab-row">{Object.entries(methods).map(([id,name]) =>
+      <div className="lab-row num-methods">{Object.entries(methods).map(([id,name]) =>
         <button key={id} className="lab-action" aria-pressed={method === id}
-          disabled={hardWall && id !== 'adaptive'}
+          disabled={hardWall && (id === 'convergence' || id === 'benchmark')}
           onClick={() => { if (method !== id) { setMethod(id); reset(); } }}>{name}</button>)}</div>
-      {hardWall && <p className="lab-note">fourier transfer can put amplitude inside a hard wall. the free-space absorber test also assumes periodic edges. use adaptive run to check time steps on the original grid.</p>}
+      {snapshot.model?.id === 'doubleSlit' && hardWall && navigate &&
+        <button className="lab-action" onClick={() => navigate('refine')}>refine hard-slit preset</button>}
+      {hardWall && <p className="lab-note">fourier transfer can put amplitude inside a hard wall. the free-space absorber test also assumes periodic edges. use adaptive run or long run to check time steps on the original grid.</p>}
       {result ? <Panel result={result} snapshot={snapshot} apply={apply} /> :
         <div className="lab-plot num-idle">
           {busy ? <><span role="status">{status?.stage ?? 'preparing wave'}</span>
             <progress value={status?.progress ?? 0} max={1} aria-label="calculation progress" /></> :
             message ? <p role="alert">{message}</p> :
-              <button className="lab-primary" onClick={() => reset(true)}>run {methods[method]}</button>}
+              <button className="lab-primary" onClick={() => reset(true)}>{method === 'longRun' || method === 'adaptive' ? 'start' : 'run'} {methods[method]}</button>}
         </div>}
     </div>
     <div className="lab-controls">
       <div className="lab-stats"><span>{snapshot.N}³</span><span>Δt {fmt(snapshot.dt)}</span><span>m {snapshot.mass}</span></div>
-      {method === 'benchmark' ? <>
+      {method === 'longRun' ? <>
+        {field('runSteps','duration',[32,128,512,2048,8192],n => `${n} Δt · to t = ${fmt(snapshot.time+n*snapshot.dt)}`)}
+        <p className="lab-note">compare Δt with half steps at 16 times. both start from this paused wave. long runs on 64³ can take several minutes.</p>
+        {closed && !uniform && <>
+          <label className="num-refine">
+            <input type="checkbox" disabled={busy} checked={settings.unsplit}
+              onChange={e => { reset(); setSettings({ ...settings, unsplit:e.target.checked }); }} />
+            include unsplit reference
+          </label>
+          <p className="lab-note">chebyshev propagation evolves the full sampled hamiltonian. it costs extra time and isolates errors from splitting and time stepping. spatial errors remain.</p>
+        </>}
+        {closed && uniform && <p className="lab-note">a single {hardWall ? 'sine' : 'fourier'} phase per mode gives a reference at each checkpoint.</p>}
+        {!closed && <p className="lab-note">the unsplit reference requires a static potential with absorption off. this run keeps your current settings.</p>}
+      </> : method === 'benchmark' ? <>
         {field('mode','incident carrier',[0.125,0.1875,0.25,0.3125,0.375].map(f => f*snapshot.N),
           n => `k = ${fmt(2*Math.PI*n/snapshot.L)} · mode ${n}`)}
         {field('maxWidth','maximum width per face',[0.1,0.15,0.2,0.25,0.3],pct)}

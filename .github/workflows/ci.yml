@@ -22,8 +22,17 @@ jobs:
           node-version-file: .nvmrc
           cache: npm
 
+      - name: Prepare Rust for WebAssembly
+        run: rustup target add wasm32-unknown-unknown
+
       - name: Install
         run: npm ci
+
+      - name: Validate native kernels
+        run: |
+          cargo fmt --check --manifest-path engine/Cargo.toml
+          cargo clippy --locked --all-targets --manifest-path engine/Cargo.toml -- -D warnings
+          npm run engine:test
 
       - name: Lint
         run: npm run lint
@@ -54,6 +63,9 @@ jobs:
         with:
           node-version-file: .nvmrc
           cache: npm
+
+      - name: Prepare Rust for WebAssembly
+        run: rustup target add wasm32-unknown-unknown
 
       - name: Install
         run: npm ci

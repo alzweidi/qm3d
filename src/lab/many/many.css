@@ -1,0 +1,23 @@
+.chain-plot { padding: 10px; }
+.chain-plot svg { width: 100%; display: block; }
+.chain-plot text { fill: var(--muted); font: 13px var(--mono); }
+.chain-legend { display: flex; flex-wrap: wrap; gap: 7px 20px; padding: 4px 12px 8px; font: 12px var(--mono); }
+.chain-legend strong { color: var(--ink); font-weight: 430; }
+.chain-size { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 14px; }
+.chain-observables { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 28px; border-block: 1px solid var(--line); padding-block: 16px; }
+.chain-observables h4 { font-size: 15px; letter-spacing: -.025em; margin-bottom: 12px; }
+.chain-matrix { display: grid; gap: 3px; align-items: center; width: min(100%,206px); color: var(--muted); font: 11px var(--mono); text-align: center; }
+.chain-matrix button { aspect-ratio: 1; border-radius: 3px; border: 1px solid #ffffff12; }
+.chain-matrix button:is(:hover,[aria-pressed=true]) { outline: 1px solid var(--ink); }
+.chain-value { font: 12px var(--mono); margin: 10px 0; }
+.chain-state { display: flex; gap: 4px; flex-wrap: wrap; justify-content: space-between; font: 12px var(--mono); margin-bottom: 14px; }
+.chain-state > div { width: 100%; height: 4px; background: #23252a; }
+.chain-state > div > div { height: 100%; background: var(--accent); }
+.chain-checks summary { cursor: pointer; }
+.chain-checks > :is(p,div) { margin-top: 14px; }
+.chain-checks .notebook-table { max-height: 260px; }
+@media (max-width: 560px) {
+  .chain-observables { grid-template-columns: minmax(0,1fr); }
+  .chain-plot { padding: 6px; }
+  .chain-plot text { font-size: 18px; }
+}

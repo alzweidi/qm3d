@@ -14,7 +14,7 @@ follow a quantum wave through a pair of slits, trap it in a ring or write your o
 
 ## what this is
 
-the 3d simulator evolves one nonrelativistic particle in a cubic box with a real scalar potential and an optional absorbing layer. the [lab](./usage/lab.md) adds experiments, measurements, a two-component spin pulse and reduced models of magnetic fields and entangled spins. see [validation and limits](./usage/validation.md) for reproducible calculations.
+the 3d simulator evolves one nonrelativistic particle in a cubic box with a real scalar potential and an optional absorbing layer. the [lab](./usage/lab.md) adds experiments, measurements, a two-component spin pulse, interacting bosons on finite lattices and reduced models of magnetic fields and entangled spins. see [validation and limits](./usage/validation.md) for reproducible calculations.
 
 - load six starting waves or build a superposition of gaussian packets
 - try 17 potential models or enter a formula that varies in space and time
@@ -32,14 +32,15 @@ summer boredom + wanting to relearn some physics. i saw a few open‑source 2d t
 
 ## install & run
 
-use node.js 24 (see `.nvmrc`) and a browser with webgl 2 enabled.
+use node.js 24 (see `.nvmrc`), stable [rust with rustup](https://rustup.rs/) and a browser with webgl 2 enabled. the browser needs webassembly for the boson solver and slit refinement. webgpu is optional.
 
 ```bash
+rustup target add wasm32-unknown-unknown
 npm ci
 npm run dev
 ```
 
-open the printed localhost url. vite will hot‑reload when you tweak code.
+open the printed localhost url. vite builds the dependency-free [rust crate](./engine/) for the browser on startup, builds and tests. after editing rust, run `npm run engine:build` or restart vite. run `npm run engine:test` to test the native kernels. [validation and limits](./usage/validation.md) includes the longer checks.
 
 try the [guided experiments](./usage.md) or read the [physics reference](./usage/concepts.md) for equations and numerical limitations.
 
@@ -95,7 +96,7 @@ open **potential → all 18 models** for the gallery. the wireframes show potent
 
 ### double slit
 
-choose **run with hard wall** to exclude solid cells and impose zero wave amplitude on their faces. try the closed control, then open both slits. at t = 1.75 the 64³ preset gives 0% and 29.57% respectively beyond the wall. the finest independent calculation gives 28.15% for both slits. the difference matters if you need precise transmission estimates.
+choose **run with hard wall** to exclude solid cells and impose zero wave amplitude on their faces. try the closed control, then open both slits. at t = 1.75 the 64³ preset gives 0% and 29.57% respectively beyond the wall. **lab → slit precision** repeats the same preparation on progressively finer grids. at 512 cells per axis it gives 27.996% with the smaller time step. [compare the two spatial methods and the time steps](./usage/validation.md#independent-calculation) before interpreting the difference.
 
 **lab → experiments → double slit** shows the far-field prediction. **open detector** carries the slit spacing, phase and path information into a counting experiment. the 3d preset uses a separate coherent wave, a fixed slit geometry and a screen close to the wall. use **sample this screen** to measure that simulated wave at the selected instant.
 
@@ -131,6 +132,8 @@ the solver uses dimensionless units with ħ = 1 and adjustable mass `m`. it evol
 ---
 
 ## check the result
+
+**lab → accuracy → long run** compares the full complex wave at 16 checkpoints over as many as 8192 steps. choose a closed static system to check against an unsplit evolution. **lab → bosons** solves a separate finite chain with on-site and nearest-neighbour interactions and [exports the complete complex state](./src/lab/many/README.md).
 
 **lab → accuracy** compares waves at the same physical time with different grids and time steps. export the report and save the initial wave in **notebook** to repeat the comparison. [validation and limits](./usage/validation.md) shows why a small energy residual can coexist with a 26% error.
 
@@ -180,7 +183,8 @@ these results describe one smooth test case. the test sets Δt directly, beyond 
 ## dev notes
 
 - react + three.js + vite + tailwind.
-- the solver uses double precision and a hand‑rolled 1d/3d fft with round‑trip tests. each axis uses `k = 2πj / L` with `j = 0, …, N/2 − 1, −N/2, …, −1`. the propagator caches kinetic and static potential factors. a time-dependent potential is sampled again for each step.
+- on 32³ and 64³ the live simulator uses [rust compiled to webassembly](./engine/src/) for periodic, infinite-cube and slit propagation. the [javascript implementation](./src/physics/) supplies a fallback and independent checks. **lab → notebook** identifies the active backend. the cpu uses double precision. webgpu has its own single-precision shader kernels.
+- the periodic solver uses a radix-2 fft with round-trip tests. each axis uses `k = 2πj / L` with `j = 0, …, N/2 − 1, −N/2, …, −1`. the propagator caches kinetic and static potential factors. a time-dependent potential is sampled again for each step.
 - the periodic 32³ grid is reconstructed on a 64³ display lattice using its periodic fourier modes. this improves sampling between grid points without introducing new physical frequencies. the 64³ solver grid is drawn at native resolution.
 - hard-wall slices and volumes interpolate density separately from phase on the native grid. projections treat excluded cells as solid. the current follows the discrete continuity equation with zero normal flux through solid faces.
 - for periodic runs, current uses the same fourier modes as the solver. for each axis, multiply the transformed line by its signed wave number (zero at nyquist), transform back and take the real part of the product with the conjugate of ψ. the constant factor 1/m cancels when normalising the direction. a deterministic set of seeds follows the probability distribution. each streamline integrates the direction of the interpolated current in both directions with a midpoint step, stopping near nodes and stagnation points.

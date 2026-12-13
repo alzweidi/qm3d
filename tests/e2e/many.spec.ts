@@ -1,0 +1,38 @@
+import { readFile } from 'node:fs/promises';
+import { expect, test } from '@playwright/test';
+
+test('solves an interacting dimer and exports the full complex amplitudes from the wasm worker', async ({page}) => {
+  await page.goto('/');
+  await page.getByRole('button',{name:'open lab'}).click();
+  const lab = page.getByRole('dialog',{name:'qm3d lab'});
+  await lab.locator('[data-panel="many"]').click();
+  await lab.getByRole('button',{name:'two sites',exact:true}).click();
+  await expect(lab.getByRole('img',{name:'mean occupation by site over time'})).toBeVisible({timeout:15000});
+  const download = page.waitForEvent('download');
+  await lab.getByRole('button',{name:'export chain · json'}).click();
+  const file = await download;
+  const record = JSON.parse(await readFile(await file.path(),'utf8'));
+  expect(record.basis).toEqual([[2,0],[1,1],[0,2]]);
+  expect(record.stats.maxResidual).toBeLessThan(1e-12);
+  expect(record.energies[0]).toBeCloseTo(-1,12);
+  expect(record.energies[1]).toBeCloseTo(3,12);
+  expect(record.energies[2]).toBeCloseTo(4,12);
+  const last = record.frames.at(-1);
+  expect(last.real).toHaveLength(3);
+  expect(last.imaginary).toHaveLength(3);
+  expect(last.pairs).toBeCloseTo(0.64*Math.sin(2.5*last.time)**2,12);
+  await lab.getByLabel('inspect chain time').press('Home');
+  await expect(lab.getByText('100.000%',{exact:true}).first()).toBeVisible();
+  await lab.getByRole('button',{name:'quench',exact:true}).click();
+  await expect(lab.getByLabel('initial interaction U₀')).toBeVisible();
+  await expect(lab.getByRole('button',{name:'export chain · json'})).toBeVisible();
+  await lab.getByLabel('hopping J').press('Home');
+  await expect(lab.getByRole('button',{name:'export chain · json'})).toHaveCount(0);
+  await lab.getByRole('button',{name:'solve chain',exact:true}).click();
+  await expect(lab.getByRole('alert')).toContainText('degenerate');
+  await lab.getByRole('button',{name:'reset',exact:true}).click();
+  await expect(lab.getByRole('button',{name:'export chain · json'})).toBeVisible();
+  await page.setViewportSize({width:375,height:780});
+  expect(await lab.evaluate(el => el.scrollWidth-el.clientWidth)).toBeLessThanOrEqual(1);
+  expect(await page.pageErrors()).toEqual([]);
+});

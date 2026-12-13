@@ -1,9 +1,10 @@
 import { describe, it, expect } from 'vitest';
 import {
   capabilities, maxSteps, propagateCPU, resultPatch, runSettings, solver, sourceWave,
-  comparePrecision, staticField, tolerance, unstableResult, validateJob,
+  comparePrecision, potentialField, collector, tolerance, unstableResult, validateJob,
 } from '../../src/lab/compute/propagation.js';
-import { absorbingKick, factors } from '../../src/lab/compute/webgpu.js';
+import { kickSampler, factors } from '../../src/lab/compute/webgpu.js';
+import { referenceWave } from '../../src/lab/compute/reference.js';
 import { propagator } from '../../src/lab/wave.js';
 import { injectGaussian } from '../../src/physics/evolution.js';
 import { createCoordinateArray } from '../../src/physics/quantum.js';
@@ -16,7 +17,7 @@ const job = {
 describe('compute budgets', () => {
   const adapter = {
     limits: {
-      maxStorageBufferBindingSize: 2 ** 27, maxBufferSize: 2 ** 28, maxComputeWorkgroupSizeX: 256,
+      maxStorageBuffersPerShaderStage: 8, maxStorageBufferBindingSize: 2 ** 27, maxBufferSize: 2 ** 28, maxComputeWorkgroupSizeX: 256,
       maxComputeInvocationsPerWorkgroup: 256, maxComputeWorkgroupStorageSize: 16384, maxComputeWorkgroupsPerDimension: 65535,
     },
     info: { isFallbackAdapter: false },
@@ -29,6 +30,7 @@ describe('compute budgets', () => {
     expect(capabilities(adapter, desktop).cpu).toEqual([32, 64, 128]);
     expect(capabilities(adapter, {}).gpu).toEqual([32, 64, 128]);
     expect(capabilities({ ...adapter, info: { isFallbackAdapter: true } }, desktop).gpu).not.toContain(256);
+    expect(capabilities({ ...adapter, limits: { ...adapter.limits, maxStorageBuffersPerShaderStage: 2 } }, desktop).gpu).toEqual([]);
     expect(capabilities({ ...adapter, limits: { ...adapter.limits, maxStorageBufferBindingSize: 8 * 64 ** 3 } }, desktop).gpu).toEqual([32, 64]);
   });
 
@@ -41,9 +43,9 @@ describe('compute budgets', () => {
     expect(() => propagateCPU({ ...job, N: 256 }, () => {})).toThrow(/budget/);
     expect(() => validateJob({ ...job, N: 256, allowLarge: 'yes' })).toThrow(/budget/);
     expect(validateJob({ ...job, N: 256, allowLarge: true })).toBeCloseTo(job.dtScale * (job.L / 256) ** 2, 14);
-    expect(() => staticField({ model: { id: 'custom', source: 'x+t' } })).toThrow(/static/);
-    expect(staticField({ model: { id: 'custom', source: 'x+y-z' } })(1, 2, 3)).toBe(0);
-    expect(() => staticField({ model: { id: 'custom', source: '1/x' } })(0, 0, 0)).toThrow();
+    expect(potentialField({ model: { id: 'custom', source: 'x+t' } })(1, 2, 3, 4)).toBe(5);
+    expect(potentialField({ model: { id: 'custom', source: 'x+y-z' } })(1, 2, 3)).toBe(0);
+    expect(() => potentialField({ model: { id: 'custom', source: '1/x' } })(0, 0, 0)).toThrow();
   });
 });
 
@@ -127,6 +129,18 @@ describe('continuing the simulator wave', () => {
   // Simulate selecting a larger free packet first, then returning to the paused wave.
   const live = { ...runSettings(snapshot, 'live', 'free', 128, 0.01), steps: 3 };
 
+  it.each(['cpu','gpu'])('preserves a saveable clock on %s, including rounding at the upper limit', backend => {
+    const task = { ...live, backend, steps: 8, dtScale: 0.08 };
+    const dt = validateJob(task);
+    expect(validateJob({ ...task, time: 1e8 - dt*task.steps })).toBe(dt);
+    expect(() => validateJob({ ...task, time: 1e8 })).toThrow(/notebook/);
+    expect(() => validateJob({ ...task, time: -1 })).toThrow(/notebook/);
+    const fractional = { ...task, dtScale: 0.001 };
+    const time = 1e8 - validateJob(fractional)*fractional.steps;
+    expect(time + validateJob(fractional)*fractional.steps).toBe(1e8);
+    expect(() => validateJob({ ...fractional, time })).toThrow(/notebook/);
+  });
+
   it.each(['free', 'doubleSlit'])('keeps %s hard walls on the prepared cpu state only', id => {
     const model = { id, hardWall: true };
     const source = { ...snapshot, model, L: 4, absorbing: false };
@@ -175,12 +189,12 @@ describe('continuing the simulator wave', () => {
   it('integrates V=t from the paused time and routes only compatible steps to webgpu', () => {
     const model = { id: 'custom', source: 't', dynamic: true };
     const task = { ...live, model, absorbing: false };
-    expect(solver(task)).toEqual({ gpu: false, order: 2, width: 0, dynamic: true });
+    expect(solver(task)).toEqual({ gpu: true, order: 2, width: 0, dynamic: true });
     const result = propagateCPU(task, () => {});
     const angle = (task.time ** 2 - result.time ** 2) / 2;
     expect(result.real[0]).toBeCloseTo(0.02 * Math.cos(angle), 14);
     expect(result.imaginary[0]).toBeCloseTo(0.02 * Math.sin(angle), 14);
-    expect(() => validateJob({ ...task, backend: 'gpu' })).toThrow(/cpu/);
+    expect(validateJob({ ...task, backend: 'gpu' })).toBe(validateJob(task));
     expect(() => validateJob({ ...live, absorbStrength: 0, backend: 'gpu' })).toThrow(/cpu/);
     expect(solver({ ...live, absorbFrac: 0.5 / live.N }).order).toBe(4);
     expect(() => validateJob({ ...live, absorbFrac: NaN })).toThrow(/absorbing/);
@@ -191,7 +205,8 @@ describe('continuing the simulator wave', () => {
     const model = offset ? { id: 'constant', params: { offset } } : { id: 'free' };
     const task = { ...live, model, backend: 'gpu' };
     const dt = validateJob(task);
-    const kick = absorbingKick(task, dt);
+    const kick = new Float32Array(2 * task.N ** 3);
+    kickSampler(task, dt).sample(kick, 0, task.time, true);
     const { N, absorbFrac, absorbStrength } = live;
     const corner = 3 * (1 - 0.5 / (N * absorbFrac)) ** 4;
     const centre = (1 + N + N ** 2) * N / 2;
@@ -200,14 +215,14 @@ describe('continuing the simulator wave', () => {
       expect(kick[2 * index]).toBe(Math.fround(decay * Math.cos(-dt * offset / 2)));
       expect(kick[2 * index + 1]).toBeCloseTo(decay * Math.sin(-dt * offset / 2), 8);
     }
-    expect(absorbingKick({ ...task, absorbing: false }, dt)).toBeNull();
+    expect(kickSampler({ ...task, model: { id: 'free' }, absorbing: false }, dt)).toBeNull();
   });
 
   it('reproduces the complex fresh packet from its simulator controls and starts the chosen field at zero time', () => {
     const model = { id: 'custom', source: 't', dynamic: true };
     const settings = runSettings({ ...snapshot, model }, 'packet', 'current', 32, 0.08);
     expect(settings).toMatchObject({ time: 0, order: 2, absorbing: false, model, dtScale: 0.08 });
-    expect(solver(settings).gpu).toBe(false);
+    expect(solver(settings).gpu).toBe(true);
     const patch = resultPatch(settings, propagateCPU({ ...settings, steps: 1 }, () => {}));
     expect(patch).toMatchObject({ continuation: false, order: 2, absorbing: false, model, widths: null, wave: 'packet' });
     const { N, L, sigma, x0, y0, z0, k0x, k0y, k0z, amp, phase } = patch;
@@ -223,5 +238,90 @@ describe('continuing the simulator wave', () => {
       maxError = Math.max(maxError, Math.hypot(pair[0] - re[i], pair[1] - im[i]));
     }
     expect(maxError).toBeLessThan(1e-13);
+  });
+});
+
+describe('large-grid propagation', () => {
+  const packet = { ...job, source:'packet', model:{ id:'gaussian' }, backend:'gpu' };
+
+  it('varies spatial samples at fixed physical time without altering a simulator step', () => {
+    const task = { ...job, N:128, stepGrid:32, dtScale:0.08, steps:64 };
+    expect(validateJob(task) * task.steps).toBe(0.5);
+    expect(validateJob({ ...task, N:256, allowLarge:true }) * task.steps).toBe(0.5);
+    expect(validateJob({ ...task, N:256, allowLarge:true, stepGrid:64 }) * 256).toBe(0.5);
+    expect(() => validateJob({ ...task, N:64 })).toThrow(/time step/);
+    expect(() => validateJob({ ...task, stepGrid:1 })).toThrow(/time step/);
+    expect(() => validateJob({ ...task, steps:257 })).toThrow(/invalid/);
+  });
+
+  it('allows spatial and time-varying potentials only with the large-grid opt-in', () => {
+    const grid = { ...packet, N:256 };
+    for (const model of [packet.model, { id:'custom', source:'x*y*z+t' }]) {
+      expect(() => validateJob({ ...grid, model })).toThrow(/budget/);
+      const enabled = { ...grid, model, allowLarge:true };
+      expect(validateJob(enabled)).toBe(job.dtScale * (job.L/256)**2);
+      expect(() => validateJob({ ...enabled, source:'benchmark' })).toThrow(/field/);
+      expect(() => validateJob({ ...enabled, backend:'cpu' })).toThrow(/budget/);
+      expect(() => validateJob({ ...enabled, source:'live' })).toThrow(/original grid/);
+    }
+  });
+
+  it('fills arbitrary slabs on the 256³ grid at the correct midpoint and checks both endpoints', () => {
+    const task = { ...packet, N:256, allowLarge:true, model:{ id:'custom', source:'x+10*y-5*z+37*t' } };
+    const dt = validateJob(task), phase = new Float32Array(12);
+    const kick = kickSampler(task, dt);
+    const start = 128*256**2 - 3;
+    for (const t of [0, dt]) {
+      kick.sample(phase, start, t, !t);
+      for (let j = 0; j < phase.length/2; j++) {
+        const [x,y,z] = [1,256,65536].map(stride => (Math.floor((start+j)/stride)%256 - 127.5)*task.L/256);
+        const phi = -dt*(x + 10*y - 5*z + 37*(t+dt/2))/2;
+        expect(phase[2*j]).toBe(Math.fround(Math.cos(phi)));
+        expect(phase[2*j+1]).toBe(Math.fround(Math.sin(phi)));
+      }
+    }
+    for (const at of [0, 0.5, 1]) {
+      const invalid = { ...task, model:{ id:'custom', source:'1/(t-' + at*dt + ')' } };
+      expect(() => kickSampler(invalid, dt).sample(phase, start, 0, true)).toThrow(/outside/);
+    }
+  });
+
+  it.each([
+    { id:'free' }, { id:'barrier', params:{ axis:'y' }, centre:[0,0.4,0] },
+    { id:'gaussian' }, { id:'doubleSlit' }, { id:'custom', source:'x*y + z*sin(15*t)' },
+  ])('reproduces the simulator in fp64 for $id', model => {
+    const task = { ...packet, model };
+    const gold = propagateCPU(task, () => {});
+    const ref = referenceWave(task);
+    expect(comparePrecision(ref, gold)).toBeLessThan(1e-12);
+  });
+
+  it('checks a plane-wave pair on independent Fourier shells and preserves high-grid memory limits', () => {
+    const task = { ...job, N:128, steps:1, stepGrid:32 };
+    const progress = [];
+    const ref = referenceWave(task, n => progress.push(n));
+    expect(progress).toEqual([1]);
+    const elapsed = validateJob(task);
+    const collect = collector(task, elapsed, ref);
+    const exact = sourceWave(task, elapsed);
+    const pair = [0,0];
+    for (let i=0; i<ref.real.length; i++) {
+      exact(i, pair);
+      collect.sample(i, -pair[0], -pair[1]);
+    }
+    const result = collect.finish(1, elapsed);
+    expect(result.real).toBeNull();
+    expect(result.imaginary).toBeNull();
+    expect(result.cpuError).toBeCloseTo(2, 10);
+    expect(result.error).toBeCloseTo(2, 10);
+    expect(() => collect.finish(1, elapsed+1)).toThrow(/reference/);
+  }, 30000);
+
+  it('weights the reference difference by the full surviving norm', () => {
+    const ref = { real:[0.1,0], imaginary:[0,0.2], time:1 };
+    const result = collector(job, 1, ref);
+    result.sample(0, 0.1, 0);
+    result.sample(1, 0, -0.2);
+    expect(result.finish(1,1).cpuError).toBeCloseTo(0.4/Math.sqrt(0.05),12);
   });
 });

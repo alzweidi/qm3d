@@ -199,6 +199,7 @@ describe('impulsive magnetic gradient on the paused orbital', () => {
 
   it('propagates both branches on the correct absolute clock and conditions on loss', () => {
     const s = uniform();
+    expect(() => pulse({ ...s, time: 1e8 }, { shift: 1, steps: 1 })).toThrow(/notebook range/);
     s.model = { id: 'custom', source: 't', dynamic: true };
     s.real.fill(0.6*s.real[0]);
     const r = pulse(s, { shift: 0, steps: 4 });

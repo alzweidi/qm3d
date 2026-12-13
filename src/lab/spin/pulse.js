@@ -1,3 +1,4 @@
+import { checkedTime } from '../clock.js';
 import { calculateNorm, createCoordinateArray } from '../../physics/quantum.js';
 import { fft1d } from '../../physics/fft.js';
 import { propagator } from '../wave.js';
@@ -113,6 +114,7 @@ export function pulse(snapshot, { shift, steps }, progress) {
   if (steps) {
     const evolution = propagator(snapshot);
     for (let step = 0; step < steps; step++) {
+      checkedTime(time + snapshot.dt);
       const next = evolution.step(up.real, up.imaginary, time);
       evolution.step(down.real, down.imaginary, time);
       time = next;

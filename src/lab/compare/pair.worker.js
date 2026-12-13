@@ -1,8 +1,10 @@
+import { bootEngine } from '../../engine/boot.js';
 import { makeComparison } from './analysis.js';
 
 let pair;
-self.onmessage = ({ data }) => {
+self.onmessage = async ({ data }) => {
   try {
+    await bootEngine();
     if (data.snapshot) {
       pair = makeComparison(data.snapshot, data.alternate);
       return;

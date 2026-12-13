@@ -2,10 +2,19 @@ import { createCoordinateArray } from '../../physics/quantum.js';
 import { compilePotential } from '../../physics/expression.js';
 import { createPotentialFunction } from '../../physics/potentials.js';
 import { createEvolution } from '../../physics/evolution.js';
+import { checkedTime } from '../clock.js';
 
 export const grids = [32, 64, 128, 256];
 export const free = { id: 'free', centre: [0, 0, 0], params: {} };
-export const maxSteps = n => ({ 32: 256, 64: 128, 128: 32, 256: 8 })[n];
+export const maxSteps = n => grids.includes(n) ? 256 : 0;
+
+// A refinement can change the potential samples while preserving the
+// integrator's physical step. The reference spacing affects Δt only.
+export function stepSize({ L, N, dtScale, stepGrid = N }) {
+  if (stepGrid !== N && !(N >= 128 && (stepGrid === 32 || stepGrid === 64)))
+    throw new Error('choose the simulator grid or the current grid for the time step');
+  return dtScale * (L / stepGrid) * (L / stepGrid);
+}
 
 export function runSettings(snapshot, source, choice, grid, dtScale) {
   const { N, L, mass, time, model, real, imaginary, order, absorbing, absorbFrac, absorbStrength } = snapshot;
@@ -23,7 +32,7 @@ export function solver({ N, model, order = 2, absorbing, absorbFrac, absorbStren
   const dynamic = model.id === 'custom' && compilePotential(model.source).timeDependent;
   const width = absorbing && absorbFrac * N > 0.5 && absorbStrength > 0 ? absorbFrac : 0;
   const effective = dynamic || width || model.hardWall ? 2 : order;
-  return { dynamic, width, order: effective, gpu: !model.hardWall && !dynamic && effective === 2 };
+  return { dynamic, width, order: effective, gpu: !model.hardWall && effective === 2 };
 }
 
 function packetSettings(L) {
@@ -73,9 +82,9 @@ export function unstableResult(result, width) {
     [result.error, result.cpuError].some(v => v != null && (!Number.isFinite(v) || v > limit));
 }
 
-// Keep high-resolution runs away from the main thread. 256³ uses a
-// single 128 MiB wave on the GPU and bounded slab transfers. No second
-// volume, CPU fallback, software adapter or custom potential at this size.
+// At 256³ the wave and any potential kick require separate 128 MiB
+// bindings. Check the per-binding limits, gate on known hardware and
+// memory, and still handle allocation failures at run time.
 export function capabilities(adapter, { deviceMemory, hardwareConcurrency }) {
   const limits = adapter?.limits;
   const software = !!adapter?.info?.isFallbackAdapter;
@@ -83,6 +92,7 @@ export function capabilities(adapter, { deviceMemory, hardwareConcurrency }) {
   const gpu = grids.filter(n => limits && (n < 256 || big) &&
     (n <= 64 || !deviceMemory || deviceMemory >= 4) &&
     limits.maxStorageBufferBindingSize >= 8 * n ** 3 && limits.maxBufferSize >= 8 * n ** 3 &&
+    limits.maxStorageBuffersPerShaderStage >= 3 &&
     limits.maxComputeWorkgroupSizeX >= n && limits.maxComputeInvocationsPerWorkgroup >= n &&
     limits.maxComputeWorkgroupStorageSize >= n * 8 && limits.maxComputeWorkgroupsPerDimension >= n);
   const cpu = grids.filter(n => n <= 64 || (n === 128 && deviceMemory >= 4 && hardwareConcurrency >= 4));
@@ -97,25 +107,32 @@ export function validateJob(job) {
   if (N === 256 && job.allowLarge !== true) throw new Error('confirm the 256³ memory budget first');
   if (model.hardWall && source !== 'live') throw new Error('hard walls require the prepared simulator wave');
   if (!['live', 'packet', 'benchmark'].includes(source) ||
-      (model.id !== 'free' && (N === 256 || source === 'benchmark'))) throw new Error('choose a supported field');
+      (model.id !== 'free' && source === 'benchmark')) throw new Error('choose a supported field');
   if (![2, 4].includes(job.order ?? 2) || (source !== 'live' && (job.absorbing || job.order === 4)) ||
       (job.absorbing && (!(job.absorbFrac >= 0 && job.absorbFrac <= 0.3) ||
         !(job.absorbStrength >= 0 && job.absorbStrength <= 8)))) throw new Error('invalid integrator or absorbing layer');
   if (source === 'live' && (N > 64 || real?.length !== N ** 3 || imaginary?.length !== N ** 3)) {
     throw new Error('the live wave needs its original grid');
   }
-  if (job.backend === 'gpu' && !solver(job).gpu) throw new Error('hard walls, time-dependent fields and fourth order require the cpu');
-  return dtScale * (L / N) * (L / N);
+  if (job.backend === 'gpu' && !solver(job).gpu) throw new Error('hard walls and fourth order require the cpu');
+  if (N === 256 && job.backend === 'cpu') throw new Error('grid exceeds the cpu memory budget');
+  const dt = stepSize(job);
+  // Match both workers' repeated additions. Near the notebook limit,
+  // time + steps * dt can round down even when the final clock exceeds it.
+  let end = checkedTime(time);
+  for (let i = 0; i < steps; i++) end += dt;
+  checkedTime(end);
+  return dt;
 }
 
-export function staticField({ model, mass }) {
+export function potentialField({ model, mass }) {
   if (model.id === 'free') return null;
   if (model.id !== 'custom') return createPotentialFunction(model.id, model.params, mass, model.centre);
   const field = compilePotential(model.source);
-  if (field.timeDependent) throw new Error('only static fields are supported');
-  return (x, y, z) => {
-    const v = field(x, y, z, 0);
-    if (!Number.isFinite(v) || Math.abs(v) > 1e6) throw new Error('custom potential is outside ±10⁶');
+  return (x, y, z, t = 0) => {
+    const v = field(x, y, z, t);
+    if (!Number.isFinite(v) || Math.abs(v) > 1e6)
+      throw new Error(`custom potential outside ±10⁶ at (${x}, ${y}, ${z}), t = ${t}`);
     return v;
   };
 }
@@ -157,7 +174,7 @@ export function sourceWave(job, elapsed = 0) {
 
 // Large results stay in the worker. Accumulate only diagnostics and one
 // exact central slice, keeping full arrays exclusively on simulator grids.
-export function collector(job, elapsed) {
+export function collector(job, elapsed, reference) {
   const { N, L, source } = job;
   const count = N ** 3;
   const exact = source === 'benchmark' ? sourceWave(job, elapsed) : null;
@@ -165,13 +182,18 @@ export function collector(job, elapsed) {
   const slice = new Float32Array(N * N);
   const real = N <= 64 ? new Float64Array(count) : null;
   const imaginary = N <= 64 ? new Float64Array(count) : null;
-  let weight = 0, error = 0, xMoment = 0;
+  let weight = 0, error = 0, xMoment = 0, difference = 0, norm = 0;
   function sample(i, a, b) {
     const p = a * a + b * b;
     weight += p;
     xMoment += p * (i % N + 0.5 - N / 2);
     if (i >= count / 2 && i < count / 2 + N * N) slice[i - count / 2] = p;
     if (real) { real[i] = a; imaginary[i] = b; }
+    if (reference) {
+      const re = reference.real[i], im = reference.imaginary[i];
+      difference += (a - re) ** 2 + (b - im) ** 2;
+      norm += re * re + im * im;
+    }
     if (exact) {
       exact(i, pair);
       error += (a - pair[0]) ** 2 + (b - pair[1]) ** 2;
@@ -183,7 +205,10 @@ export function collector(job, elapsed) {
     if (!Number.isFinite(probability) || !Number.isFinite(initial) || probability <= 0 || initial <= 0) {
       throw new Error('empty or non-finite wave. choose a fresh packet');
     }
+    if (reference && (time !== reference.time || !(norm > 0) || !Number.isFinite(difference + norm)))
+      throw new Error('invalid double-precision reference');
     return { slice, real, imaginary, initial, probability, elapsed, time, mean: xMoment * L / (weight * N),
+      ...(reference && { cpuError: Math.sqrt(difference / norm) }),
       error: exact ? Math.sqrt(error * dv) : null };
   }
   return { sample, finish };

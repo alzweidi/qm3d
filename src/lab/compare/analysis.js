@@ -1,3 +1,4 @@
+import { checkedTime } from '../clock.js';
 import { fft3d } from '../../physics/fft.js';
 import { propagator } from '../wave.js';
 
@@ -51,8 +52,9 @@ export function makeComparison(snapshot, alternate) {
       for (let i = 0; i < n; i++) {
         // If either field is invalid at the next midpoint the worker
         // aborts and discards the pair. Never present unequal times.
+        const next = checkedTime(time + snapshot.dt);
         for (const { wave, evolution } of systems) evolution.step(wave.real, wave.imaginary, time);
-        time += snapshot.dt;
+        time = next;
       }
     },
     state(i) {

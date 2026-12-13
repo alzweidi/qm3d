@@ -5,10 +5,16 @@ checked 13 december 2026. the results below exercise particular preparations, do
 ## repeat a run
 
 1. set up the wave. record the mass, box length, grid, time step, boundary and potential. in **lab → notebook**, save the paused wave as a `.qm3d` file.
-2. in **accuracy**, choose a duration. on periodic grids, start with one step if using **include 128³ reference**. select **run check**, open the grid values and export the json report. the report identifies the starting arrays by checksum. keep the binary wave with it. hard-wall runs support adaptive time stepping on the original grid. for spatial refinement of the hard-slit preset use the [independent calculation](#independent-calculation) below.
+2. in **accuracy**, choose a duration. on periodic grids, start with one step if using **include 128³ reference**. select **run check**, open the grid values and export the json report. the report identifies the starting arrays by checksum. keep the binary wave with it. hard-wall runs support adaptive time stepping and long runs on the original grid. for spatial refinement of the hard-slit preset use **lab → slit precision** and the [independent calculation](#independent-calculation) below.
 3. compare your observable at the same physical time. check whether reducing the time step and refining the spatial grid still change it appreciably. the wave comparison also reports a difference after removing one overall phase. retain phase-sensitive comparisons for subsequent coherent combinations.
 4. repeat with a larger box at similar cell size, and check the absorber separately. changing the domain resets the preparation. a finer interpolation of an already evolved wave cannot recover lost frequencies. the report records whether independent preparation was possible.
-5. repeat on the cpu if using webgpu. the optional double-precision check compares the actual complex wave on 32³ or 64³. agreement between processors says nothing about unresolved spatial features they share.
+5. repeat on the cpu if using webgpu. the optional double-precision check compares every complex cell on grids up to 256³. large grids need a fresh preparation, suitable hardware and extra memory. agreement between processors says nothing about unresolved spatial features they share.
+
+## numerical engines
+
+the browser uses [rust through webassembly](../engine/src/) for the periodic kinetic and potential steps, infinite-cube drift and hard-slit evolution on the interactive grids. the browser still constructs the potential, validates the field and orchestrates substeps. the [javascript reference](../src/physics/) runs if webassembly fails to load. check **notebook → live solver**. the boson and slit refinement panels require the rust module. graphics and webgpu compute run on separate shader paths.
+
+[backend tests](../tests/unit/wasm.test.js) compare every cell, including complex phase, after advancing identical inputs. the cases include time-dependent potentials, absorption, a fourth-order composition, three wall orientations and two sizes of infinite cube. the [continuation tests](../tests/e2e/notebook.spec.ts) check bitwise equality when moving a paused field to the cpu worker and back on the same browser. matching implementations can share errors. analytic cases, independent discretisations and refinement test different questions.
 
 ## a trap that fooled a residual check
 
@@ -55,6 +61,29 @@ run `python3 scripts/check-walls.py` with numpy. the [script](../scripts/check-w
 
 the 64³ simulator differs from the finest sine result by **1.42 percentage points**. the last two sine resolutions still differ by 0.39 points. this is a sensitivity study. it gives no rigorous continuum error bar. the closed control checks isolation, which is a different question.
 
+### refined hard-slit preset
+
+choose **lab → slit precision → both**, enable **repeat with half steps** and select the finest grid. **export slit report · json** preserves both step sizes and the raw screen profiles. the calculation always starts from the standard preparation. a custom or evolved wave in the main view is unaffected. for a native run, from the repository root with the rust toolchain on your path, use
+
+```sh
+cargo run --release --manifest-path engine/Cargo.toml --example refine -- 64 128 256 384 512
+cargo run --release --manifest-path engine/Cargo.toml --example refine -- --half 64 128 256 384 512
+```
+
+the [rust calculation](../engine/src/aperture.rs) evolves an xy array and a z line. this gives the same discrete evolution as a full 3d array for this separable preparation, wall and absorber. the mask and the slit edges are aligned with cell faces on every grid. at 64³ every choice of openings was compared with the [full 3d kernel](../engine/src/confined.rs) after 224 steps. the largest absolute difference in probability beyond the wall was below 1.3 × 10⁻¹⁴. both use the same compact line solve. repeat the comparison with `npm run engine:build` followed by [`node scripts/check-slit-transfer.mjs`](../scripts/check-slit-transfer.mjs). the numpy calculation above checks it independently.
+
+| cells per axis | steps with Δt = Δx²/8 | beyond at Δt | beyond at Δt/2 |
+| ---: | ---: | ---: | ---: |
+| 64 | 224 | 29.568279% | 29.569982% |
+| 128 | 896 | 28.567091% | 28.567572% |
+| 256 | 3584 | 28.158946% | 28.159126% |
+| 384 | 8064 | 28.045892% | 28.045999% |
+| 512 | 14336 | 27.995640% | 27.995714% |
+
+the two finest half-step results differ by **0.05029 percentage points**. halving the time step alone changes the 512 result by **0.000074 points**. the default 64³ result is 1.57 points above the finest run. the smaller time-step change indicates that spatial resolution merits further attention. the table reports numerical sensitivity, with extra digits to make changes visible. it does not certify the last digits of a continuum prediction. these results also depend on the box and absorbing layer.
+
+the screen always stays at x = 3.625. when it lies between cells, the solver interpolates the neighbouring densities linearly. each curve retains its native y positions. the integrated probability beyond the wall comes directly from the cells without interpolation.
+
 ### changing the outer boundary
 
 these runs retain the compact operator, cell width 0.25, time step 1/128, aperture geometry and physical absorber width 3.84. each box samples and normalises the same incident profile on its own domain. zero strength leaves reflecting faces. the last column uses the initial probability as its denominator.
@@ -71,11 +100,17 @@ these runs retain the compact operator, cell width 0.25, time step 1/128, apertu
 
 doubling the box at strength 8 moves the observed probability by 0.096 percentage points. halving the time step on the original box moves it by 0.0017 points. spatial refinement changes the result more than either adjustment at this time. later observations require a new boundary check as the outgoing waves approach the layer.
 
+## long times and interactions
+
+**lab → accuracy → long run** compares complex waves, observables and phase at 16 checkpoints. the optional full-hamiltonian propagator avoids splitting time into kinetic and potential steps. it uses the same spatial operator, so the grid check is still necessary. for the unit oscillator ground state on 32³ with L = 14, t = 125.44 and 8192 steps, the second-order and fourth-order relative wave differences against this reference were 1.84 × 10⁻³ and 6.84 × 10⁻⁷. the reference differed from the analytical phase by 9.40 × 10⁻¹². the [full checkpoint report](./benchmarks/oscillator-8192.json) records both rust runs. see the [long-run benchmark and assumptions](../src/lab/numerics/README.md#long-run).
+
+**lab → bosons** solves a closed single-band chain with a complete basis of up to 210 occupation states. a six-particle five-site test compared the full wave at 513 times with a separately constructed numpy calculation. the maximum L² difference was 1.77 × 10⁻¹³. see [interacting bosons](../src/lab/many/README.md) for preparations, degeneracy checks, correlations and reproduction from exported data. the calculation cannot establish the validity of a lattice approximation for a particular physical experiment. the 3d view continues to evolve one particle.
+
 ## further checks
 
 - **infinite cube** uses exact sine-mode phases on the discrete cell-centred grid. the [wall tests](../tests/unit/walls.test.js) check seven levels, degenerate states, a nyquist mode, a complete revival, reversibility, current continuity and second-order splitting through apertures. the [infinite-well boundary condition](https://ocw.mit.edu/courses/3-021j-introduction-to-modeling-and-simulation-spring-2012/ca4dde5c97484ad3d12e30cb81548837_MIT3_021JS12_L1.pdf#page=41) fixes the sine basis.
 - **custom fields** use extra times and off-grid samples. tests exercise drives that alias on all four regular time meshes and fields that vanish on all three spatial grids. a finite set of samples can still miss sharp features. see [error checks](../src/lab/numerics/README.md).
 - **spin** uses an instantaneous gradient followed by scalar evolution of both branches. pair conditioning acts on the spin density matrix. the main simulator receives a pure orbital after selection. see [spin and measurement](../src/lab/spin/README.md).
-- **hardware** runs with `node scripts/verify-gpu.mjs --allow-256` on a supported adapter. the [hardware report](../src/lab/compute/README.md#hardware-validation) separates free-wave, barrier, high-frequency and single-plane checks. 256³ is limited to free propagation. the slit reference above uses numpy independently of webgpu.
+- **hardware** runs with `node scripts/verify-gpu.mjs --allow-256` on a supported adapter. the [hardware report](../src/lab/compute/README.md#hardware-validation) separates full-wave, single-plane and observable checks. at 256³ the relative complex-wave differences against a double-precision cpu calculation were 1.185 × 10⁻⁶ for an eight-step gaussian potential and 5.386 × 10⁻⁷ for a three-step driven field. a different harmonic run over 128 steps lost 3.50 × 10⁻⁵ of its initial probability without an absorber. the slit reference above uses numpy independently of webgpu.
 
-run `npm run test:unit`, `npm run test:e2e`, `npm run lint` and `npm run build` for the main checks. the coverage thresholds apply to the physics source files. coverage measures code execution and cannot establish physical accuracy.
+run `npm run engine:test`, `npm run test:unit`, `npm run test:e2e`, `npm run lint` and `npm run build` for the main checks. the coverage thresholds apply to the physics source files. coverage measures code execution and cannot establish physical accuracy.

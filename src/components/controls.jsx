@@ -296,7 +296,12 @@ export default function Controls({
         </>}
         {activeCap && N * absorbFrac < 4 && <p className="physics-note caution">fewer than four cells span the absorber. widen it or increase grid size.</p>}
         {absorbing && absorbFrac > 0 && N * absorbFrac <= 0.5 && <p className="physics-note caution">no grid samples inside the absorber. increase the width.</p>}
-        <p className="physics-note">{activeCap ? 'a quartic layer at each face removes probability. some waves may still reflect or wrap around.' : 'periodic boundaries. waves leaving a face reappear at the opposite face.'}</p>
+        <p className="physics-note">
+          {activeCap && 'a quartic layer near each outer face removes probability. '}
+          {model.hardWall
+            ? 'the outer faces reflect any wave that reaches them.'
+            : 'periodic boundaries. waves leaving a face reappear at the opposite face.'}
+        </p>
       </Section>
       <Section icon={EyeIcon} title="display">
         {mode !== 'surface' && <Range label="density scale" min={0.4} max={2} step={0.05} value={densityScale} onChange={setDensityScale} />}

@@ -7,7 +7,8 @@ export function accuracyReport(snapshot,method,settings,result) {
   const { real, imaginary, ...data } = result;
   if (real && imaginary) data.waveFnv1a = waveChecksum(result);
   return {
-    format:'qm3d-accuracy', version:1, method, settings,
+    format:'qm3d-accuracy', version:1, method,
+    settings:method === 'longRun' ? {runSteps:settings.runSteps ?? 128,unsplit:settings.unsplit ?? true} : settings,
     precision:'float64', units:'hbar=1',
     input:{
       N, L, time, dt, wave, model, mass, absorbing, absorbFrac, absorbStrength, order,

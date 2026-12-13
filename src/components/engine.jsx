@@ -5,6 +5,7 @@ import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } fro
 import Controls, { potentials, defaultModel } from './controls.jsx';
 import { Header, PhaseKey, Transport, ViewTools, WavePicker } from './workspace.jsx';
 import { seedWave } from '../initialStates.js';
+import { checkedTime } from '../lab/clock.js';
 import { createVolume } from '../rendering/volume.js';
 import { attachProbe } from '../rendering/probe.js';
 import { runFFTSelfTests } from '../physics/fft.js';
@@ -637,6 +638,7 @@ export default function QuantumWaveEngine() {
     try {
       if (evolution.error) throw new Error(evolution.error);
       for (let s = 0; s < steps; s++) {
+        checkedTime(elapsedRef.current + dt);
         elapsedRef.current = evolution.step(psiReRef.current, psiImRef.current, elapsedRef.current);
         if (beamModelRef.current && beamModelRef.current !== model) beamModelRef.current = changedWall;
         if (flightRef.current && --flightRef.current.remaining === 0) {

@@ -14,6 +14,8 @@ For example, a drive with 24 cycles per h can appear constant on all four regula
 
 ### spatial comparison
 
+The layer keeps its physical width on every grid. A cell samples the absorber only when its centre lies inside the layer. For example, a width of 1% misses all 32³ centres but reaches the outermost cells at 64³. Check the warning when this occurs. The JSON report includes the active absorber flag and effective order on each grid. When any grid samples the layer, the check omits the closed-trap phase reference.
+
 The default check evolves 32³ and 64³ grids at h/4. **include 128³ reference** adds a third grid and an h/2 run on each additional grid. This comparison can use several hundred MiB of memory. Start with one Δt. Compare the start and end gaps between adjacent grids, then inspect the time gaps in **grid values at Δt/4**. A warning appears if the spatial gap fails to shrink above the 10⁻¹² roundoff floor, or if the largest h/2 to h/4 gap on the two finest grids exceeds both their spatial gap and the floor.
 
 At t = 0 the panel first tries to reproduce the starting wave on its native grid. For the six named examples, oscillator preparations, slit beam and individual Gaussian packets, it rebuilds the state independently on the other grids only if the relative complex difference on the native grid is below 10⁻¹³. For verified oscillator preparations without absorption it additionally compares each endpoint to the sampled initial wave multiplied by exp(−iEt), with E the unbounded harmonic energy. Box truncation, sampled initial conditions, discretisation of the Hamiltonian and time error can all affect this comparison.
@@ -34,11 +36,11 @@ The remaining differences are absolute. Position and momentum use Euclidean norm
 
 Driven trials add the three equal and two unequal steps described above. The difference between the two- and three-equal-step waves, divided by 1−(2/3)ᵖ and the starting norm, estimates the error of the two-half-step result. The unequal-step path has twice the leading error of the two-half-step wave, so their relative difference gives a third estimate. The controller uses the largest estimate. A discrepancy above four times the step-doubling estimate and 10⁻¹¹ prompts a warning even if retry succeeds. The estimate is local. As with [adaptive quadrature](https://cosmos.phy.tufts.edu/~danilo/AST16/Material/IntegrationOfFunctions.pdf#page=40), finite sampling cannot guarantee detection of every oscillation.
 
-Hard-wall runs keep the original spatial grid and support adaptive stepping only. Periodic Fourier transfer could put probability inside a forbidden cell. The absorbing-layer benchmark also assumes periodic outer boundaries.
+Hard-wall runs support adaptive and long-run checks on the original spatial grid. Periodic Fourier transfer could put probability inside a forbidden cell. The absorbing-layer benchmark also assumes periodic outer boundaries. Use **refine hard-slit preset** for a fresh spatial comparison of the standard aperture experiment.
 
 ## repeating a run
 
-Use **export report · json** to save the inputs, method, calculation settings, full-precision numerical results and a 32-bit FNV-1a fingerprint over the real and imaginary input arrays. Adaptive runs include every trial and the output fingerprint. The report omits the field arrays. Save the matching paused wave from **notebook** before applying a result. To repeat, restore the file, select the same method and settings and rerun. The fingerprint helps identify a field and can vary across platforms because of floating-point roundoff. It provides no security guarantee.
+Use **export report · json** to save the inputs, method, calculation settings, full-precision numerical results and a 32-bit FNV-1a fingerprint over the real and imaginary input arrays. Adaptive runs include every trial and the output fingerprint. Long runs include all 16 checkpoints and the output fingerprint. The report omits the field arrays. Save the matching paused wave from **notebook** before applying a result. To repeat, restore the file, select the same method and settings and rerun. The fingerprint helps identify a field and can vary across platforms because of floating-point roundoff. It provides no security guarantee.
 
 ## absorber
 
@@ -51,3 +53,51 @@ The recommended width and strength minimise the surviving norm among tested sett
 a formula can vanish on every tested grid while varying strongly between cells. the [probe](./probe.js) samples one reproducible off-grid position in each cube of eight adjacent cell centres, using seed 1947. it evaluates the potential at t₀ + (√2 − 1)Δt and compares it with trilinear interpolation of the eight samples at that same time. the result is Δt times the absolute difference, in radians. the rms uses the initial density as its weight. the report flags invalid samples or an rms of at least 0.01 radian.
 
 this checks a single time and skips the boundary half-cells. it gives no upper bound on propagation error. repeat with a finer grid, especially for large peaks or a changing drive. [numerical tests](../../../tests/unit/numerics.test.js) include an oscillatory field invisible on three related grids.
+
+## long run
+
+start with **accuracy → long run** and choose 32 to 8192 steps. this check uses independent copies of the paused wave on its original spatial grid. it tracks the original integrator at Δt and Δt/2 over 16 equally spaced checkpoints. each comparison includes all the complex cells. the step gap is the L² distance divided by the initial wave norm. the aligned column removes one overall phase. no path renormalises the wave. the chart displays differences down to 10⁻¹⁶. the report retains the computed values.
+
+the browser worker uses rust through webassembly for periodic and hard-wall split steps on 32³ and 64³, with javascript as a fallback. the independent chebyshev reference runs in javascript. the `splitBackend` entry in a long-run report identifies the backend used for the split steps. the ordinary command-line benchmark and unit tests use javascript. all paths here use double precision.
+
+- **closed, static systems** compare the split solutions with a separate time propagator. free space and constant fields use a single elapsed-time fourier phase per mode. the empty infinite cube uses sine phases. the other static models can use the full-hamiltonian calculation below. the energy drift is the maximum absolute change in mean energy from the initial reading.
+- **driven fields** can exchange energy. two unequal steps per interval sample other times. the expected leading ratio between the unequal-to-half gap and the full-to-half gap is (1/2 − 1/4)/(1 − 1/4) = 1/3. the check flags values above four times this prediction and 10⁻¹¹. custom fields also receive an off-grid probe in the first step of every checkpoint interval, weighted by the half-step path’s density. the report shows the first probe with invalid samples or the largest rms reading.
+- **absorbers** can remove probability, so the check measures increases between consecutive readings relative to starting probability. energy refers to the surviving wave. reverse evolution is disabled. when probability falls below 10⁻¹⁸ of its initial value, expectations are omitted.
+- **round trip** reverses the full-step path from its endpoint using negative steps and the original simulation clock. its reported error is the phase-sensitive relative distance from the starting wave. symmetry can reverse large time errors. check forward agreement too.
+
+**use wave** transfers the highlighted result at the final time. it selects the unsplit reference when computed and the Δt/2 path otherwise. playback then uses the simulator’s original step. the panel blocks transfer after failed consistency checks, invalid probes, unresolved drive warnings or a vanishing output. the 10⁻⁸ consistency threshold applies to relative probability drift, a gain under absorption, and the round trip. it cannot establish forward accuracy. the exported time history includes position, probability, energy and, for a slit run, probability in the exit region at each reading. between-checkpoint excursions can escape detection. compare multiple durations and refine the spatial grid separately.
+
+### unsplit reference for a static hamiltonian
+
+the [chebyshev propagator](./chebyshev.js) applies a polynomial in the full discrete hamiltonian H = T + V. for a periodic cube the kinetic action uses the fourier multiplier |k|²/(2m). hard slits use the same compact kinetic operator as the spectrum, with all solid cells excluded. this calculation shares the discretised hamiltonian with the main engine. agreement isolates errors in the **time evolution** at fixed spatial resolution.
+
+the spectrum lies between min V and max V + K. each periodic component has |kᵢ| ≤ π/Δx, so K = 3π²/(2m Δx²). for compact slit boundaries every eigenvalue d of the dimensionless second difference lies in [0,4]. d/(1−d/12) ≤ 6, so K = 18/(2m Δx²) and V = 0 in the allowed region. these bounds hold for the sum even when the directional operators do not commute. using the interval centre c and radius r gives A = (H−cI)/r with spectrum in [−1,1].
+
+split the time between checkpoints into equal pieces h such that α = rh ≤ 4. the [jacobi–anger expansion](https://dlmf.nist.gov/10.12#E1) with [Tₙ(cos θ) = cos(nθ)](https://dlmf.nist.gov/18.5#E1) gives
+
+`exp(−iHh)ψ = exp(−ich) [J₀(α)ψ + 2 Σₙ≥₁ (−i)ⁿ Jₙ(α) Tₙ(A)ψ]`.
+
+the recurrence Tₙ₊₁(A)ψ = 2A Tₙ(A)ψ − Tₙ₋₁(A)ψ uses three rotating complex buffers. for n ≥ 27 the [bessel power series](https://dlmf.nist.gov/10.2#E2) bounds |Jₙ(α)| by exp(4/28) 2ⁿ/n! because (n + j)! ≥ n! (n+1)ʲ. also |Tₙ(x)| ≤ 1 on this interval. the omitted operator tail after degree 26 is at most 2 exp(4/28) 2²⁷ / (27! (1−2/28)) < 4 × 10⁻²⁰ per piece in exact arithmetic. the implemented coefficients use the first 25 terms of the bessel series. floating-point error, repeated transforms and spatial discretisation can dominate this truncation bound. the worker caps a run at 131072 polynomial hamiltonian applications.
+
+### repeat the checks
+
+[unit tests](../../../tests/unit/longRun.test.js) compare all complex cells against a direct dense exponential on 4³, built from cosine sums with a mixed xy potential. separate tests cover 8192 steps at nyquist, exact revival, closed and open apertures, absorption and an aliased drive. a [browser test](../../../tests/e2e/long-run.spec.ts) checks the exported wave fingerprint against the next run’s input after returning to the simulator.
+
+run `node scripts/check-long-run.mjs > long-run.json` from the project root. add `--quick` for 2048 steps or `--wasm` after building the rust engine to use the rust split propagator. both backends compare with the same javascript chebyshev evolution. the script prepares |0, 0, 0⟩ on 32³ with mass 1, unit trap frequencies, time step 0.08 Δx² and absorption off. it reruns the same preparation with both splitting orders. the unbounded oscillator energy is 1.5.
+
+measured 13 december 2026. these are final relative wave differences against the unsplit reference and the return error for the nominal step. the two box lengths describe different calculations.
+
+| backend | L | steps | order | Δt error | Δt/2 error | round trip |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| javascript | 12 | 2048 | 2 | 1.83025 × 10⁻⁴ | 4.57558 × 10⁻⁵ | 6.63 × 10⁻¹⁴ |
+| rust / wasm | 12 | 2048 | 2 | 1.83025 × 10⁻⁴ | 4.57558 × 10⁻⁵ | 2.01 × 10⁻¹³ |
+| javascript | 12 | 2048 | 4 | 3.66222 × 10⁻⁸ | 2.28866 × 10⁻⁹ | 2.86 × 10⁻¹³ |
+| rust / wasm | 12 | 2048 | 4 | 3.66224 × 10⁻⁸ | 2.28914 × 10⁻⁹ | 4.88 × 10⁻¹³ |
+| javascript | 14 | 8192 | 2 | 1.83833 × 10⁻³ | 4.59574 × 10⁻⁴ | 4.45 × 10⁻¹⁴ |
+| rust / wasm | 14 | 8192 | 2 | 1.83833 × 10⁻³ | 4.59574 × 10⁻⁴ | 8.51 × 10⁻¹³ |
+| javascript | 14 | 8192 | 4 | 6.84249 × 10⁻⁷ | 4.27656 × 10⁻⁸ | 6.16 × 10⁻¹³ |
+| rust / wasm | 14 | 8192 | 4 | 6.84249 × 10⁻⁷ | 4.27658 × 10⁻⁸ | 1.89 × 10⁻¹² |
+
+the [full rust report](../../../usage/benchmarks/oscillator-8192.json) includes all 16 checkpoints for both splitting orders. at L = 14 and t = 125.44 the chebyshev result differed from the sampled initial state times exp(−1.5it) by 9.40 × 10⁻¹². its largest recorded probability drift was 2.67 × 10⁻¹². the second-order round trip was smaller than the fourth-order one, even though its forward error was over 2600 times larger. these numbers apply to this preparation and domain.
+
+as a separate check, the [hard-slit preparation](../../../usage/validation.md#the-two-walls) with both slits open, 64³ cells and **absorption switched off** gave 29.666224% beyond the wall in 224 steps at t = 1.75, consistent with the independent compact calculation. the half-step run gave 29.668388% and the unsplit reference gave 29.669113%. these compare the same compact spatial operator with three time evolutions. the remaining error from grid spacing requires a separate refinement.

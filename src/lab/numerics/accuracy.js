@@ -2,6 +2,7 @@ import { prepareOscillator } from '../../physics/oscillator.js';
 import { createObservables } from '../../physics/observables.js';
 import { measureSlits, slitExperiment } from '../../physics/slits.js';
 import { initialConditions } from '../wave.js';
+import { checkedTime } from '../clock.js';
 import { examples } from '../state.js';
 import { probePotential } from './probe.js';
 import { createEvolution, injectGaussian } from '../../physics/evolution.js';
@@ -9,7 +10,7 @@ import { compilePotential } from '../../physics/expression.js';
 import { fft3d } from '../../physics/fft.js';
 import { calculateNorm, createCoordinateArray } from '../../physics/quantum.js';
 
-function copyWave({ real, imaginary }) {
+export function copyWave({ real, imaginary }) {
   return { real: real.slice(), imaginary: imaginary.slice() };
 }
 
@@ -51,7 +52,7 @@ export function resizeWave(input, from, to) {
   return out;
 }
 
-function difference(a, b) {
+export function difference(a, b) {
   let sum = 0;
   for (let i = 0; i < a.real.length; i++) {
     sum += (a.real[i]-b.real[i])**2 + (a.imaginary[i]-b.imaginary[i])**2;
@@ -59,10 +60,10 @@ function difference(a, b) {
   return Math.sqrt(sum);
 }
 
-function options(snapshot) {
+export function options(snapshot, size = snapshot.N) {
   const { model, mass, absorbing, absorbStrength, absorbFrac } = snapshot;
   const dynamic = model.id === 'custom' && compilePotential(model.source).timeDependent;
-  const width = absorbing && absorbStrength > 0 && absorbFrac*snapshot.N > 0.5 ? absorbFrac : 0;
+  const width = absorbing && absorbStrength > 0 && absorbFrac*size > 0.5 ? absorbFrac : 0;
   return { mass, model, dynamic, width, strength: absorbStrength, order: width || dynamic || model.hardWall ? 2 : snapshot.order ?? 2 };
 }
 
@@ -71,10 +72,12 @@ function options(snapshot) {
 // estimate. Fourfold disagreement is a warning threshold, not an error bound.
 const inconsistent = (check, expected) => check > Math.max(1e-11, 4*expected);
 
-function validate(snapshot, steps) {
+export function validate(snapshot, steps) {
   const { real, imaginary, N, dt, time } = snapshot;
+  checkedTime(time);
+  checkedTime(time+steps*dt);
   if (real.length !== N**3 || imaginary.length !== N**3 || !Number.isInteger(steps) || steps < 1
-    || !(dt > 0) || !Number.isFinite(time + steps*dt) || time + dt/10 === time) {
+    || !(dt > 0) || time + dt/10 === time) {
     throw new RangeError('check the grid, duration and time step');
   }
   const norm = Math.sqrt(calculateNorm(real, imaginary, 1));
@@ -88,7 +91,7 @@ function validate(snapshot, steps) {
 // a different phase even if a drive aliases on all four regular meshes.
 const split = (1 - 1/Math.sqrt(3))/2;
 
-function unevenSteps(coord,L,config,h) {
+export function unevenSteps(coord,L,config,h) {
   const first = createEvolution(coord,L,{ ...config, dt:split*h });
   const last = createEvolution(coord,L,{ ...config, dt:(1-split)*h });
   return (wave,t) => {
@@ -99,7 +102,7 @@ function unevenSteps(coord,L,config,h) {
 
 // An evolved field has no independent higher-resolution copy. Even at
 // t = 0, verify a named recipe against the actual samples before using it.
-function preparation(snapshot,norm) {
+export function preparation(snapshot,norm) {
   const { N, L, time, wave, model, mass } = snapshot;
   if (time !== 0) return null;
   if (examples.includes(wave)) {
@@ -134,7 +137,7 @@ function preparation(snapshot,norm) {
   }
 }
 
-function phaseResidual(start,end,angle) {
+export function phaseResidual(start,end,angle) {
   const c = Math.cos(angle), s = Math.sin(angle);
   let sum = 0;
   for (let i=0; i<start.real.length; i++) {
@@ -146,7 +149,7 @@ function phaseResidual(start,end,angle) {
 
 // Align b by the argument of <a|b>. Sum the rotated residual directly
 // to avoid cancelling two nearly equal squared norms when the gap is tiny.
-function alignedDifference(a,b) {
+export function alignedDifference(a,b) {
   let real = 0, imag = 0;
   for (let i=0; i<a.real.length; i++) {
     real += a.real[i]*b.real[i]+a.imaginary[i]*b.imaginary[i];
@@ -188,7 +191,11 @@ export function convergence(snapshot, { steps = 8, refine = false } = {}, report
   const startingProbability = norm**2*(L/N)**3;
   const recipe = preparation(snapshot,norm);
   const make = recipe?.make;
-  const continuumEnergy = !config.width && recipe?.energy ? recipe.energy : null;
+  // A narrow absorber can miss every cell on the starting grid yet
+  // become active under refinement. Use the actual samples on each grid.
+  const configs = new Map([[N,config],[other,options(snapshot,other)]]);
+  if (refine) configs.set(fine,options(snapshot,fine));
+  const continuumEnergy = !configs.get(refine ? fine : middle).width && recipe?.energy ? recipe.energy : null;
   const scale = size => norm*(size/N)**1.5;
   const cost = size => (size/N)**3;
   // Approximate work by voxel count × steps. An optional refinement
@@ -199,7 +206,7 @@ export function convergence(snapshot, { steps = 8, refine = false } = {}, report
   function run(source,size,division,measure = false) {
     const h = dt/division;
     const coord = createCoordinateArray(size,L);
-    const solver = createEvolution(coord,L,{ ...config, dt:h });
+    const solver = createEvolution(coord,L,{ ...configs.get(size), dt:h });
     const wave = copyWave(source);
     for (let i = 0; i < steps*division; i++) {
       solver.step(wave.real,wave.imaginary,time+i*h);
@@ -280,6 +287,11 @@ export function convergence(snapshot, { steps = 8, refine = false } = {}, report
   }
   const gaps = [first,second,spatial,initial,cross,uneven,reference?.initial,reference?.spatial,...grids.map(g => g.timeGap)];
   if (!gaps.every(x => x == null || Number.isFinite(x))) throw new RangeError('non-finite propagation error');
+  for (const grid of grids) {
+    const {width,order} = configs.get(grid.size);
+    grid.absorbing = !!width;
+    grid.order = order;
+  }
   return {
     first, second, cross, uneven, suspect, initial, spatial, other, order:config.order, observed, splitEstimate, time:end,
     preparation:make ? 'independent' : 'transferred', startingProbability, grids, changes, reference, continuumEnergy,

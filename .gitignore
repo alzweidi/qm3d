@@ -96,3 +96,7 @@ temp/
 Thumbs.db
 ehthumbs.db
 Desktop.ini
+
+# Rust build output
+/engine/target/
+/src/engine/qm3d.wasm

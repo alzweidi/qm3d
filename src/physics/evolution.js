@@ -1,9 +1,10 @@
+import { periodicStep } from '../engine/periodic.js';
 import { compilePotential } from './expression.js';
 import { buildPotential } from './potentials.js';
 import { hardEvolution } from './walls.js';
 import {
   createKSpaceArrays, createAbsorbingBoundary, buildKineticExponentials,
-  buildPotentialExponentials, timeStep, addPacket3D, calculateNorm, renormalize,
+  buildPotentialExponentials, addPacket3D, calculateNorm, renormalize,
 } from './quantum.js';
 
 // A real field is sampled at cell centres. An invalid sample must never
@@ -76,7 +77,7 @@ export function createEvolution(coord, L, {
       sample(t + dt);
     }
     for (const { kinetic, potential } of stages) {
-      timeStep(real, imaginary, potential, kinetic, n, re, im);
+      periodicStep(real, imaginary, potential, kinetic, n, re, im, !dynamic);
     }
     return t + dt;
   }

@@ -24,6 +24,9 @@ it('inspects a level, adjusts the relative phase and prepares a periodic state',
   fireEvent.click(screen.getByText('cancel'));
   expect(workers[0].terminate).toHaveBeenCalled();
   fireEvent.click(screen.getByText('solve spectrum'));
+  act(() => workers[0].onmessage({ data: { error: 'stale calculation' } }));
+  expect(screen.queryByText('stale calculation')).toBeNull();
+  expect(workers[1].terminate).not.toHaveBeenCalled();
   const { config, onmessage } = workers[1];
   act(() => {
     const result = solveSpectrum(config, progress => onmessage({data:{progress}}));

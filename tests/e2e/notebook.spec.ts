@@ -91,31 +91,36 @@ test('restoring a dispersed packet preserves the initial density scale in points
   await expect.poll(async () => (await fieldImage(page)).equals(before)).toBe(true);
 });
 
-test('continuing an absorbing slit beam in compute gives the same wave and stop time as manual steps', async ({ page }) => {
-  await button(page, 'open lab').click();
-  await button(page, 'run 3d preset').click();
-  await button(page, 'pause').click();
-  const file = await save(page);
-  const initial = await readWave(file);
-  expect(initial.remaining).toBeGreaterThan(8);
+for (const [wall,preset] of [['finite','run 3d preset'],['hard','run with hard wall']]) {
+  test(`continuing an absorbing slit beam in compute gives the same wave and stop time as manual steps (${wall})`, async ({ page }) => {
+    await button(page, 'open lab').click();
+    await button(page, preset).click();
+    await button(page, 'pause').click();
+    const file = await save(page);
+    const initial = await readWave(file);
+    expect(initial.remaining).toBeGreaterThan(8);
 
-  await button(page, 'open lab').click();
-  await lab(page).locator('[data-panel="compute"]').click();
-  await lab(page).getByRole('combobox', { name: 'processor' }).selectOption('cpu');
-  await lab(page).getByLabel('compute steps').fill('8');
-  await button(page, 'run in worker').click();
-  await button(page, 'open result in simulator').click();
-  const result = await readWave(await save(page));
-  expect(result.remaining).toBe(initial.remaining - 8);
-  expect(result.time + result.remaining * result.dt).toBe(1.75);
-  expect(result.initialPeak).toBe(initial.initialPeak);
-  expect(result.beamChanged).toBe(false);
+    await button(page, 'open lab').click();
+    await lab(page).locator('[data-panel="compute"]').click();
+    const processor = lab(page).getByRole('combobox', { name: 'processor' });
+    if (wall === 'finite') await processor.selectOption('cpu');
+    else await expect(processor).toBeDisabled();
+    await expect(processor).toHaveValue('cpu');
+    await lab(page).getByLabel('compute steps').fill('8');
+    await button(page, 'run in worker').click();
+    await button(page, 'open result in simulator').click();
+    const result = await readWave(await save(page));
+    expect(result.remaining).toBe(initial.remaining - 8);
+    expect(result.time + result.remaining * result.dt).toBe(1.75);
+    expect(result.initialPeak).toBe(initial.initialPeak);
+    expect(result.beamChanged).toBe(false);
 
-  await restore(page, file);
-  for (let i = 0; i < 8; i++) await button(page, 'step forward').click();
-  const manual = await readWave(await save(page));
-  for (const key of ['time', 'mass', 'dt', 'order', 'absorbing', 'absorbFrac', 'absorbStrength', 'model', 'remaining'])
-    expect(result[key], key).toEqual(manual[key]);
-  for (const key of ['real', 'imaginary'])
-    expect(Buffer.from(result[key].buffer).equals(Buffer.from(manual[key].buffer)), key).toBe(true);
-});
+    await restore(page, file);
+    for (let i = 0; i < 8; i++) await button(page, 'step forward').click();
+    const manual = await readWave(await save(page));
+    for (const key of ['time', 'mass', 'dt', 'order', 'absorbing', 'absorbFrac', 'absorbStrength', 'model', 'remaining'])
+      expect(result[key], key).toEqual(manual[key]);
+    for (const key of ['real', 'imaginary'])
+      expect(Buffer.from(result[key].buffer).equals(Buffer.from(manual[key].buffer)), key).toBe(true);
+  });
+}

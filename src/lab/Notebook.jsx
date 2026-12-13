@@ -1,3 +1,4 @@
+import { periodicBackend } from '../engine/periodic.js';
 import { useMemo, useRef, useState } from 'react';
 import { DownloadSimpleIcon, LinkIcon, UploadSimpleIcon } from '@phosphor-icons/react';
 import { createCoordinateArray } from '../physics/quantum.js';
@@ -112,6 +113,7 @@ export default function Notebook({ snapshot, apply, unitLength, setUnitLength })
         </table>
       </div>
       {data.error ? <p role="alert">{data.error}</p> : <div className="lab-stats">
+        <span>live solver <strong>{periodicBackend(N)}</strong></span>
         <span>probability <strong>{show(m?.probability ?? 0)}</strong></span>
         <span>near nyquist <strong>{m ? show(100 * m.highK) + '%' : '—'}</strong></span>
       </div>}

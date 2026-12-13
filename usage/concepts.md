@@ -1,6 +1,6 @@
 # qm3d · physics reference
 
-the simulator evolves a single spinless, nonrelativistic particle in three dimensions. the wavefunction ψ is complex. all quantities use simulation units with ħ = 1. the [experiments](../usage.md) give settings you can try.
+the main simulator evolves a single spinless, nonrelativistic particle in three dimensions. the [spin pulse](../src/lab/spin/README.md) and [interacting lattice](../src/lab/many/README.md) have their own states and assumptions. the wavefunction ψ is complex. all quantities use simulation units with ħ = 1. the [experiments](../usage.md) give settings you can try.
 
 ## the equation
 
@@ -15,20 +15,22 @@ m is a positive constant during each step. V is the real scalar field. W is an o
 
 ## the lattice
 
-the box has side L, N cells per axis and spacing Δx = L/N. sample j lies at `−L/2 + (j + ½)Δx`. the solver stores both components of ψ in double precision. every fourier component has wave vector `2π(n_x,n_y,n_z)/L`. the kinetic propagator multiplies it by `exp(−i |k|² Δt / (2m))`.
+the box has side L, N cells per axis and spacing Δx = L/N. sample j lies at `−L/2 + (j + ½)Δx`. the solver stores both components of ψ in double precision. on the periodic grid every fourier component has wave vector `2π(n_x,n_y,n_z)/L`. the kinetic propagator multiplies it by `exp(−i |k|² Δt / (2m))`.
 
 at the nyquist limit `π/Δx`, opposite signs yield indistinguishable samples up to a constant phase. we split the ambiguous component equally between the signs for interpolation and signed momentum. the sampled derivative gets zero from this mode. its contribution to the kinetic energy remains proportional to k². see [Steven Johnson’s notes on spectral differentiation](https://math.mit.edu/~stevenj/fft-deriv.pdf#page=5).
 
-the fft imposes periodic boundaries. a force ramp or a step can jump where the faces meet. translating a potential moves its centre within the sampled box. features outside the box can be cut off. refining the grid gives narrow features more samples. increasing L at fixed N gives the wave more room but increases the spacing.
+the default fourier solver imposes periodic boundaries. a force ramp or a step can jump where the faces meet. translating a potential moves its centre within the sampled box. features outside the box can be cut off. refining the grid gives narrow features more samples. increasing L at fixed N gives the wave more room but increases the spacing.
+
+in an infinite cube the wave vanishes at the six faces. a sine expansion on each axis gives standing modes. a hard slit wall divides lines into connected intervals and imposes the same zero value at each solid face. the [numerical method and grid checks](./validation.md#numerical-method) describe how these faces enter the kinetic energy and current. the momentum plot describes a sudden release.
 
 ## time evolution
 
-Δt equals the dt scale times Δx². steps per frame groups complete steps between draws. it does not change Δt. the solver uses either of two symmetric splittings.
+Δt equals the dt scale times Δx². steps per frame groups complete steps between draws. it does not change Δt. the periodic solver uses either of two symmetric splittings.
 
 - **strang** applies a half step of the potential, a full kinetic step and another half step of the potential. both kicks use `exp(−iVΔt/2 − WΔt/2)`. for a time-dependent formula the engine samples V at the [midpoint](https://www.sciencedirect.com/science/article/pii/S0021999118306491). endpoint checks prevent a failed step from changing the wave.
 - **yoshida** composes three strang steps of length `aΔt`, `(1−2a)Δt` and `aΔt`, with `a = 1/(2−∛2)`. this [fourth-order composition](https://publikationen.bibliothek.kit.edu/1000075070/4400052#page=22) has a backwards middle step. the app restricts it to static fields with absorption off.
 
-each absorbing face contributes `strength × max(0, 1 − d/w)⁴` to W. d is the distance to that face and w is the selected fraction of L. contributions add near edges and corners. widths at or below half a cell reach no samples. a thin or abrupt layer may reflect waves. waves that pass through it wrap around. disabling absorption preserves any probability already lost.
+each absorbing face contributes `strength × max(0, 1 − d/w)⁴` to W. d is the distance to that face and w is the selected fraction of L. contributions add near edges and corners. widths at or below half a cell reach no samples. a thin or abrupt layer may reflect waves. waves that pass through it wrap around on periodic grids and reflect at the outer faces of hard-wall runs. disabling absorption preserves any probability already lost.
 
 ## initial states
 

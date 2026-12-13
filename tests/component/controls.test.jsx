@@ -47,6 +47,13 @@ function change(label, value) {
 }
 
 describe('Controls component', () => {
+  it.each([['free', false], ['doubleSlit', true]])('describes reflecting faces for confined %s runs', (id, absorbing) => {
+    renderControls({ model: { ...defaultModel(id), hardWall: true }, absorbing });
+    expect(screen.getByText(/outer faces reflect/)).toBeInTheDocument();
+    expect(screen.queryByText(/waves leaving a face reappear/)).not.toBeInTheDocument();
+    expect(!!screen.queryByText(/quartic layer near/)).toBe(absorbing);
+  });
+
   it.each([
     ['free space', 'free'],
     ['plane barrier', 'barrier'],

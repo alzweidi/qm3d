@@ -10,12 +10,20 @@ By participating, you agree to abide by our Code of Conduct (see `CODE_OF_CONDUC
 
 - Use Node.js 24 to match CI (see `.nvmrc`).
 - Use npm with the committed `package-lock.json`.
+- Install stable Rust with [rustup](https://rustup.rs/) and add the WebAssembly target below. The build uses `engine/Cargo.lock`.
 
 ## Getting started
 
 ```bash
-# install deps
+# install build dependencies
+rustup target add wasm32-unknown-unknown
 npm ci
+
+# compile the browser module and test the native Rust kernels
+npm run engine:build
+npm run engine:test
+cargo fmt --check --manifest-path engine/Cargo.toml
+cargo clippy --locked --all-targets --manifest-path engine/Cargo.toml -- -D warnings
 
 # start dev server
 npm run dev

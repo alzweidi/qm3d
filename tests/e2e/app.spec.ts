@@ -6,7 +6,7 @@ function button(page: Page, name: string) {
 
 test.beforeEach(async ({ page }) => {
   await page.goto('/');
-  await expect(page.locator('canvas')).toBeVisible();
+  await expect(page.locator('canvas')).toBeVisible({ timeout: 20_000 });
   await expect(button(page, 'run')).toBeEnabled();
 });
 

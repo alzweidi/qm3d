@@ -8,8 +8,10 @@ const sections = {
   spectrum: ['spectrum', lazy(() => import('./spectrum/Spectrum.jsx'))],
   compare: ['compare', lazy(() => import('./compare/Compare.jsx'))],
   spin: ['spin & pairs', lazy(() => import('./spin/Spin.jsx'))],
+  many: ['bosons', lazy(() => import('./many/Many.jsx'))],
   compute: ['compute', lazy(() => import('./compute/Compute.jsx'))],
   numerics: ['accuracy', lazy(() => import('./numerics/Numerics.jsx'))],
+  refine: ['slit precision', lazy(() => import('./refine/Refine.jsx'))],
   notebook: ['notebook', lazy(() => import('./Notebook.jsx'))],
 };
 

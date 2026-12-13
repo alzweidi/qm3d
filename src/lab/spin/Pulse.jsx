@@ -83,14 +83,16 @@ export default function Pulse({ snapshot, spin, beam, pair, setPair, apply, sour
   // spin preparation or analyser reuses the same pair of propagated waves.
   useEffect(() => {
     if (!running) return;
-    let worker;
+    let worker, live = true;
     function fail(message) {
+      if (!live) return;
       setError(message);
       setRunning(false);
     }
     try {
       worker = new Worker(new URL('./pulse.worker.js', import.meta.url), { type: 'module' });
       worker.onmessage = ({ data }) => {
+        if (!live) return;
         if (data.step) setStep(data.step);
         else if (data.error) fail(data.error);
         else {
@@ -103,7 +105,7 @@ export default function Pulse({ snapshot, spin, beam, pair, setPair, apply, sour
     } catch (cause) {
       queueMicrotask(() => fail(cause.message));
     }
-    return () => worker?.terminate();
+    return () => { live = false; worker?.terminate(); };
   }, [running, settings, snapshot]);
 
   function edit(change) {

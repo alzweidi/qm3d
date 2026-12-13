@@ -1,5 +1,6 @@
 // Impenetrable boundaries live between cell centres. Blocked cells are
 // excluded degrees of freedom, never a large potential or a sink.
+import { confinedStep } from '../engine/periodic.js';
 import { fft1d } from './fft.js';
 import { buildPotential } from './potentials.js';
 import { calculateNorm, createAbsorbingBoundary, renormalize } from './quantum.js';
@@ -170,6 +171,7 @@ export function hardEvolution(coord, L, model, mass, dt, width, strength) {
     for (let i = 0; i < mask.length; i++) {
       if (mask[i] && (real[i] !== 0 || imag[i] !== 0)) throw new RangeError('the new hard wall overlaps the wave. launch a fresh beam');
     }
+    if (confinedStep(real, imag, n, box ? 3 : q, dt/(4*mass*dx*dx), mask, cap)) return time + dt;
     if (cap) damp(real, imag);
     for (const stage of stages) stage(real, imag, false);
     if (cap) damp(real, imag);
@@ -179,11 +181,18 @@ export function hardEvolution(coord, L, model, mass, dt, width, strength) {
     const norm = calculateNorm(real, imag, 1);
     return axes.reduce((sum, apply) => sum + apply(real, imag, true), 0) / norm;
   }
+  // The Chebyshev recurrence needs many applications to complex states.
+  // Both output buffers are scratch storage, distinct from the inputs.
+  function complexAction(real, imaginary, re, im) {
+    re.fill(0);
+    im.fill(0);
+    const image = { re, im };
+    for (const apply of axes) apply(real, imaginary, true, image);
+  }
   function action(real) {
-    const image = { re: new Float64Array(real.length), im: new Float64Array(real.length) };
-    const zero = new Float64Array(real.length);
-    for (const apply of axes) apply(real, zero, true, image);
-    return image.re;
+    const re = new Float64Array(real.length);
+    complexAction(real, new Float64Array(real.length), re, new Float64Array(real.length));
+    return re;
   }
   // Recover face flux from the semidiscrete continuity equation along
   // each connected segment. j_right − j_left = −2 dx Im(ψ* T_axis ψ).
@@ -210,5 +219,5 @@ export function hardEvolution(coord, L, model, mass, dt, width, strength) {
     }
     return mask;
   }
-  return { sample: () => mask, step, kinetic, action, current, dynamic: false };
+  return { sample: () => mask, step, kinetic, action, complexAction, current, dynamic: false };
 }

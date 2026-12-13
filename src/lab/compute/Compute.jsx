@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { grids, maxSteps, resultPatch, runSettings, solver, sourceWave, unstableResult } from './propagation.js';
+import { grids, maxSteps, resultPatch, runSettings, solver, sourceWave, stepSize, unstableResult } from './propagation.js';
 import './compute.css';
 
 const number = n => Number(n.toPrecision(5)).toString();
@@ -66,7 +66,10 @@ function Run({ job, apply, ready, width, canVerify }) {
       workerRef.current = worker;
       worker.onmessage = ({ data }) => {
         if (workerRef.current !== worker) return;
-        if (data.checking) setChecking(true);
+        if (data.checking) {
+          setChecking(true);
+          setProgress(data.checked);
+        }
         else if (data.step) setProgress(data.step);
         else {
           stop();
@@ -102,7 +105,7 @@ function Run({ job, apply, ready, width, canVerify }) {
     </div>
     {N === 256 && <label className="lab-row lab-note">
       <input type="checkbox" checked={optIn} disabled={progress !== null} onChange={e => setOptIn(e.target.checked)} />
-      allow a 128 mib gpu wave buffer plus transfer and driver memory
+      allow a 128 mib gpu wave buffer{job.model.id !== 'free' && ', a 128 mib potential buffer'} plus transfer and driver memory
     </label>}
     {canVerify && <label className="lab-row lab-note">
       <input type="checkbox" checked={verify} disabled={progress !== null} onChange={e => {
@@ -110,7 +113,7 @@ function Run({ job, apply, ready, width, canVerify }) {
         setResult(null);
         setError('');
       }} />
-      check every complex cell against a second run on the cpu · fp64
+      check every complex cell against a second run on the cpu · fp64{N >= 128 && ` · ${16*N**3/2**20} mib extra, may take minutes`}
     </label>}
     <div className="lab-row">
       {progress === null ?
@@ -120,7 +123,7 @@ function Run({ job, apply, ready, width, canVerify }) {
         <>
           <button className="lab-action" onClick={stop}>stop</button>
           <progress className="compute-progress" value={progress} max={steps} aria-label="compute progress" />
-          <span className="lab-number">{checking ? 'checking against cpu…' : progress + ' / ' + steps}</span>
+          <span className="lab-number">{checking && 'cpu check · '}{progress} / {steps}</span>
         </>}
       {result?.real && <button className="lab-action" disabled={unstable} onClick={applyResult}>open result in simulator</button>}
       {result && <span className="lab-number">{result.backend} · {(result.ms / 1000).toFixed(3)} s</span>}
@@ -131,7 +134,7 @@ function Run({ job, apply, ready, width, canVerify }) {
     {result && <div className="compute-data">
       <span>∫ |ψ|² d³x <strong>{result.probability.toPrecision(9)}</strong></span>
       <span>relative ΔP <strong>{drift.toExponential(3)}</strong></span>
-      <span>⟨x⟩ <strong>{number(result.mean)}</strong></span>
+      <span>⟨x⟩ <strong>{result.mean.toPrecision(9)}</strong></span>
       {result.error != null && <span>complex l² error <strong>{result.error.toExponential(3)}</strong></span>}
       {result.cpuError != null && <span>relative l² vs cpu <strong>{result.cpuError.toExponential(3)}</strong></span>}
       <span>numerical tolerance <strong>{result.tolerance.toExponential(1)}</strong></span>
@@ -139,7 +142,9 @@ function Run({ job, apply, ready, width, canVerify }) {
     {result && <p className="lab-note">
       {result.cycles === 1 && steps > 1 && 'free evolution uses one fourier round trip for the entire interval. '}
       {result.cpuError != null && 'relative l² includes phase and compares with the final cpu wave. '}
-      the tolerance checks {width ? 'probability gain' : 'probability drift'} and any displayed wave errors. check the grid and time step separately in accuracy.
+      the tolerance checks {width ? 'probability gain' : 'probability drift'} and any displayed wave errors. {N >= 128 ?
+        'check sensitivity by varying the grid and time step at fixed duration.' :
+        'check the grid and time step separately in accuracy.'}
     </p>}
     <p className="lab-note">{source === 'benchmark' ?
       'equal amplitudes in the zero mode and (3, −2, 1). the error compares every complex cell with the exact free solution, including phase.' :
@@ -158,6 +163,7 @@ export default function Compute({ snapshot, apply }) {
   const [choice, setChoice] = useState(snapshot.model.hardWall ? 'free' : 'current');
   const [steps, setSteps] = useState(8);
   const [scale, setScale] = useState(snapshot.dtScale);
+  const [fixed, setFixed] = useState(false);
   const live = source === 'live';
   const settings = runSettings(snapshot, source, choice, grid, scale);
   const { model, dtScale } = settings;
@@ -180,16 +186,17 @@ export default function Compute({ snapshot, apply }) {
     return () => worker?.terminate();
   }, []);
   const available = grids.filter(n =>
-    (n < 256 || model.id === 'free') &&
-    ((backend !== 'cpu' && limits?.gpu.includes(n)) || (backend !== 'gpu' && limits?.cpu.includes(n))));
+    (backend !== 'cpu' && limits?.gpu.includes(n)) || (backend !== 'gpu' && limits?.cpu.includes(n)));
   const N = live ? snapshot.N : available.includes(grid) ? grid : snapshot.N;
   const count = Math.min(steps, maxSteps(N));
-  const job = { ...settings, N, backend, steps: count };
-  const dt = dtScale * (job.L / N) * (job.L / N);
+  const stepGrid = fixed && N > 64 ? snapshot.N : N;
+  const job = { ...settings, N, backend, steps: count, stepGrid };
+  const dt = stepSize(job);
   const gridReady = available.includes(N);
-  const canVerify = N <= 64 && limits?.gpu.includes(N) && (backend === 'gpu' || (backend === 'auto' && !limits.software));
+  const canVerify = limits?.gpu.includes(N) && (N !== 128 || limits.cpu.includes(N)) &&
+    (backend === 'gpu' || (backend === 'auto' && !limits.software));
   return <div className="lab-split">
-    <Run key={[N, source, model.id, backend, count, dtScale].join('/')} job={job} apply={apply} ready={gridReady}
+    <Run key={[N, source, model.id, backend, count, dtScale, stepGrid].join('/')} job={job} apply={apply} ready={gridReady}
       width={width} canVerify={canVerify} />
     <div className="lab-controls">
       <label className="lab-field">processor
@@ -201,7 +208,7 @@ export default function Compute({ snapshot, apply }) {
       </label>
       {failure ? <p role="alert">{failure}</p> : <p className="lab-note">{!limits ? 'checking worker support…' :
         model.hardWall ? 'hard walls use the simulator’s cpu solver. only the paused state keeps this boundary.' :
-        !gpu ? 'time-dependent fields and fourth-order steps require the cpu worker.' :
+        !gpu ? 'fourth-order steps require the cpu worker.' :
         !limits.gpu.length ? 'webgpu unavailable. using the cpu worker.' :
         limits.software ? 'software webgpu detected. auto prefers the cpu.' :
         'webgpu available. auto falls back to the cpu on supported grids.'}</p>}
@@ -227,19 +234,25 @@ export default function Compute({ snapshot, apply }) {
         </select>
       </label>
       <p className="lab-note">{live ? 'the paused wave keeps its grid, field, time step and boundary settings. choose a fresh state for larger grids.' :
-        '128³ and 256³ return a slice and diagnostics only. 256³ requires free space, a hardware adapter and reported memory headroom.'}</p>
+        '128³ and 256³ return a slice and diagnostics only. 256³ requires a hardware adapter and reported memory headroom.'}</p>
       <label className="lab-field"><span>steps <output>{count}</output></span>
         <input type="range" aria-label="compute steps" min="1" max={maxSteps(N)} value={count}
           style={{ '--fill': (count - 1) * 100 / (maxSteps(N) - 1) + '%' }} onChange={e => setSteps(Number(e.target.value))} />
       </label>
-      <label className="lab-field"><span>time step · Δt / Δx² <output>{dtScale}</output></span>
+      {N > 64 && <label className="lab-row lab-note">
+        <input type="checkbox" checked={fixed} onChange={e => setFixed(e.target.checked)} />
+        use the {snapshot.N}³ spacing for Δt across refinements
+      </label>}
+      <label className="lab-field"><span>time step · Δt / Δx²{stepGrid !== N && ' at ' + stepGrid + '³'} <output>{dtScale}</output></span>
         <input type="range" aria-label="compute step scale" disabled={live} min="0.001" max="0.15" step="0.001" value={dtScale}
           style={{ '--fill': (dtScale - 0.001) * 100 / 0.149 + '%' }} onChange={e => setScale(Number(e.target.value))} />
       </label>
       <div className="lab-stats"><span>Δt {number(dt)}</span><span>duration {number(count * dt)}</span></div>
+      {stepGrid !== N && <p className="lab-note">only the time step uses the coarser spacing. halve Δt and double the steps to test time error on the fine grid.</p>}
       <p className="lab-note">{order === 4 ? 'fourth' : 'second'}-order split step · {dynamic ? 'time-dependent' : 'static'} field · {width ?
         'absorbing layer. a decrease in probability is expected when the wave reaches the edges.' :
         model.hardWall ? 'hard wall. the absorbing layer is inactive.' : 'periodic boundaries. the absorbing layer is inactive.'}</p>
+      {dynamic && <p className="lab-note">both half steps use the field at the midpoint. check that Δt resolves the fastest drive. the cpu comparison uses identical sample times.</p>}
     </div>
   </div>;
 }

@@ -1,8 +1,10 @@
 import { capabilities, comparePrecision, propagateCPU, solver, tolerance, unstableResult, validateJob } from './propagation.js';
 import { propagateGPU } from './webgpu.js';
+import { bootEngine } from '../../engine/boot.js';
 
 self.onmessage = async ({ data: job }) => {
   const progress = step => self.postMessage({ step });
+  const checking = (checked = 0) => self.postMessage({ checking: true, checked });
   try {
     if (!job.probe) validateJob(job);
     const useGPU = job.probe || (job.backend !== 'cpu' && solver(job).gpu);
@@ -12,16 +14,21 @@ self.onmessage = async ({ data: job }) => {
       self.postMessage({ limits });
       return;
     }
+    if (job.verify && job.N === 128 && !limits.cpu.includes(128))
+      throw new Error('insufficient reported memory for a 128³ reference');
+    // Match the simulator's FP64 backend when continuing a paused wave.
+    // The 128³ and 256³ reference has its own bounded-memory CPU path.
+    if (job.N <= 64 && (job.backend !== 'gpu' || job.verify)) await bootEngine();
     const started = performance.now();
     let backend = 'cpu', reason = null, result, reference;
     const preferCPU = job.backend === 'auto' && limits.software && limits.cpu.includes(job.N);
     if (!preferCPU && job.backend !== 'cpu' && limits.gpu.includes(job.N)) {
       try {
-        result = await propagateGPU(adapter, job, progress);
+        result = await propagateGPU(adapter, job, progress, checking);
         result.tolerance = tolerance(job, true);
         if (job.verify && job.N <= 64) {
-          self.postMessage({ checking: true });
-          reference = propagateCPU(job, () => {});
+          checking();
+          reference = propagateCPU(job, checking);
           result.cpuError = comparePrecision(result, reference);
         }
         if (job.backend === 'auto' && unstableResult(result, solver(job).width)) {

@@ -150,8 +150,9 @@ test('warns about an undersampled drive and continues the same time-dependent fi
   await expect(lab(page).getByText('unreliable', { exact: true })).toBeVisible({ timeout: 30000 });
   await tab(page, 'compute');
   const cpu = lab(page).getByRole('combobox', { name: 'processor', exact: true });
-  await expect(cpu).toHaveValue('cpu');
-  await expect(cpu).toBeDisabled();
+  await expect(cpu).toBeEnabled();
+  await expect(lab(page).getByText(/both half steps use the field at the midpoint/)).toBeVisible();
+  await cpu.selectOption('cpu');
   await expect(lab(page).getByRole('combobox', { name: 'initial state' })).toHaveValue('live');
   await button(page, 'run in worker').click();
   await button(page, 'open result in simulator').click();

@@ -29,6 +29,11 @@
 .num-table :is(th, td):first-child { text-align: left; }
 .num-table + .lab-note { margin-top: 8px; }
 @media (max-width: 525px) {
+  .lab-row.num-methods { display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); }
   .num-table :is(th,td) { padding: 7px 4px; font-size: 11px; }
   .num-plot { gap: 15px; }
 }
+.num-history { gap: 14px; }
+.num-chart { display: grid; grid-template-columns: auto minmax(0,1fr); gap: 8px 12px; }
+.num-chart > div:first-child { display: flex; flex-direction: column; justify-content: space-between; color: var(--soft); font: 11px var(--mono); }
+.num-chart .num-row { grid-column: 2; }

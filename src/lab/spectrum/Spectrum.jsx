@@ -178,8 +178,9 @@ export default function Spectrum({ snapshot, apply }) {
   const [history, setHistory] = useState([]);
   useEffect(() => {
     if (!job) return;
-    const worker = new Worker(new URL('./solver.worker.js', import.meta.url), { type: 'module' });
-    worker.onmessage = ({ data }) => {
+    let worker, live = true;
+    function receive(data) {
+      if (!live) return;
       if (data.progress) {
         setHistory(h => [...h, data.progress.worst]);
         return;
@@ -187,13 +188,16 @@ export default function Spectrum({ snapshot, apply }) {
       if (data.error) setError(data.error);
       if (data.result) setResult(data.result);
       setJob(null);
-    };
-    worker.onerror = () => {
-      setError('the spectrum worker stopped. try fewer states or a smaller grid.');
-      setJob(null);
-    };
-    worker.postMessage({ N, L, mass, model, ...job });
-    return () => worker.terminate();
+    }
+    try {
+      worker = new Worker(new URL('./solver.worker.js', import.meta.url), { type: 'module' });
+      worker.onmessage = ({ data }) => receive(data);
+      worker.onerror = () => receive({ error: 'the spectrum worker stopped. try fewer states or a smaller grid.' });
+      worker.postMessage({ N, L, mass, model, ...job });
+    } catch {
+      queueMicrotask(() => receive({ error: 'could not start the spectrum worker in this browser.' }));
+    }
+    return () => { live = false; worker?.terminate(); };
   }, [N, L, mass, model, job]);
 
   function start() {

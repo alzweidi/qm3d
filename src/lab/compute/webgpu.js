@@ -1,6 +1,6 @@
-import { buildPotentialExponentials, createAbsorbingBoundary, createCoordinateArray } from '../../physics/quantum.js';
-import { modelAtTime } from '../wave.js';
-import { collector, solver, sourceWave, staticField, validateJob } from './propagation.js';
+import { createAbsorbingBoundary, createCoordinateArray } from '../../physics/quantum.js';
+import { referenceWave } from './reference.js';
+import { collector, solver, sourceWave, potentialField, validateJob } from './propagation.js';
 
 // One workgroup owns a complete FFT line. After the bit-reversed load,
 // each active lane owns a disjoint butterfly. The barriers are uniform.
@@ -92,24 +92,40 @@ async function kernels(device, N, field) {
   return { layout, passes: kick ? [kick, ...transforms, kick] : transforms };
 }
 
-// Only paused waves (32³ and 64³) have an absorbing layer. Use the CPU
-// solver's identical complex half-step, including damping in free space.
-export function absorbingKick(job, dt) {
-  const { width } = solver(job);
-  if (!width) return null;
-  const field = modelAtTime(job);
-  const phase = new Float32Array(2 * field.length);
-  buildPotentialExponentials(phase, field, createAbsorbingBoundary(job.N, width), dt, job.absorbStrength);
-  return phase;
+// Generate an FP64 midpoint potential in bounded slabs. Validate the start
+// and every endpoint as the live CPU simulator does, even though only the
+// midpoint contributes a kick. The same slab acts on both sides of the FFT.
+export function kickSampler(job, dt) {
+  const { N, L, absorbStrength } = job;
+  const { width, dynamic } = solver(job);
+  const field = potentialField(job);
+  if (!width && !field) return null;
+  const coord = createCoordinateArray(N, L);
+  // Absorption is restricted to live jobs on the two simulator grids.
+  const cap = width ? createAbsorbingBoundary(N, width) : null;
+  function sample(phase, start, time, first) {
+    for (let j = 0; j < phase.length/2; j++) {
+      const i = start + j;
+      const x = coord[i % N], y = coord[Math.floor(i / N) % N], z = coord[Math.floor(i / (N*N))];
+      if (dynamic) {
+        if (first) field(x, y, z, time);
+        field(x, y, z, time + dt);
+      }
+      const angle = field ? -0.5 * dt * field(x, y, z, time + dt / 2) : 0;
+      const decay = cap ? Math.exp(-0.5 * dt * absorbStrength * cap[i]) : 1;
+      phase[2*j] = decay * Math.cos(angle);
+      phase[2*j + 1] = decay * Math.sin(angle);
+    }
+  }
+  return { sample, dynamic };
 }
 
-async function propagate(device, job, dt, progress) {
+async function propagate(device, job, dt, progress, checking) {
   const { N, L, steps } = job;
   const size = N ** 3;
   const chunk = Math.min(size, 1024 * 1024);
-  const damping = absorbingKick(job, dt);
-  const field = damping ? null : staticField(job);
-  const hasKick = !!(damping || field);
+  const kick = kickSampler(job, dt);
+  const hasKick = !!kick;
   // Exact on this Fourier grid. No intermediate samples are requested.
   // For free flight U(Δt)^m = U(m Δt), avoiding m−1 FP32 round trips.
   const cycles = hasKick ? steps : 1;
@@ -125,10 +141,8 @@ async function propagate(device, job, dt, progress) {
   });
   const queue = device.queue;
   queue.writeBuffer(table, 0, factors(job, hasKick ? dt : steps * dt));
-  if (damping) queue.writeBuffer(potential, 0, damping);
   const make = sourceWave(job), pair = [0, 0];
-  const values = new Float32Array(2 * chunk), phase = field && new Float32Array(2 * chunk);
-  const coord = createCoordinateArray(N, L);
+  const values = new Float32Array(2 * chunk);
   let initial = 0;
   for (let start = 0; start < size; start += chunk) {
     for (let j = 0; j < chunk; j++) {
@@ -137,18 +151,19 @@ async function propagate(device, job, dt, progress) {
       values[2 * j] = pair[0];
       values[2 * j + 1] = pair[1];
       initial += pair[0] ** 2 + pair[1] ** 2;
-      if (field) {
-        const v = field(coord[i % N], coord[Math.floor(i / N) % N], coord[Math.floor(i / (N * N))]);
-        phase[2 * j] = Math.cos(-0.5 * v * dt);
-        phase[2 * j + 1] = Math.sin(-0.5 * v * dt);
-      }
     }
     queue.writeBuffer(wave, 8 * start, values);
-    if (field) queue.writeBuffer(potential, 8 * start, phase);
     await queue.onSubmittedWorkDone();
   }
   let time = job.time;
   for (let i = 0; i < cycles; i++) {
+    if (kick && (!i || kick.dynamic)) {
+      for (let start = 0; start < size; start += chunk) {
+        kick.sample(values, start, time, i === 0);
+        queue.writeBuffer(potential, 8 * start, values);
+        await queue.onSubmittedWorkDone();
+      }
+    }
     const encoder = device.createCommandEncoder();
     const pass = encoder.beginComputePass();
     pass.setBindGroup(0, group);
@@ -163,7 +178,16 @@ async function propagate(device, job, dt, progress) {
     for (let j = 0; j < steps / cycles; j++) time += dt;
     progress(hasKick ? i + 1 : steps);
   }
-  const result = collector(job, steps * dt);
+  // All dispatches are complete. Retire the kick before allocating a
+  // second wave, then compare the FP32 result slab by slab during readback.
+  potential.destroy();
+  table.destroy();
+  let reference;
+  if (job.verify && N > 64) {
+    checking();
+    reference = referenceWave(job, checking);
+  }
+  const result = collector(job, steps * dt, reference);
   for (let start = 0; start < size; start += chunk) {
     const encoder = device.createCommandEncoder();
     encoder.copyBufferToBuffer(wave, 8 * start, staging, 0, 8 * chunk);
@@ -176,13 +200,13 @@ async function propagate(device, job, dt, progress) {
   return { ...result.finish(initial * (L / N) ** 3, time), cycles };
 }
 
-export async function propagateGPU(adapter, job, progress) {
+export async function propagateGPU(adapter, job, progress, checking = () => {}) {
   const dt = validateJob({ ...job, backend: 'gpu' });
   const device = await adapter.requestDevice();
   try {
     device.pushErrorScope('out-of-memory');
     device.pushErrorScope('validation');
-    const result = await propagate(device, job, dt, progress);
+    const result = await propagate(device, job, dt, progress, checking);
     const invalid = await device.popErrorScope(), allocation = await device.popErrorScope();
     if (invalid || allocation) throw new Error((invalid || allocation).message || 'gpu allocation failed');
     return result;

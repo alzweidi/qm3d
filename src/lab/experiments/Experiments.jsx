@@ -245,6 +245,7 @@ function Experiment({ id, values, save, apply, runSlits, navigate, active }) {
         {id === 'slits' && <button className="lab-primary" onClick={openDetector}>open detector</button>}
         {study.action && <button className={id === 'slits' ? 'lab-action' : 'lab-primary'} onClick={launch}>{study.action}</button>}
         {id === 'slits' && <button className="lab-action" onClick={() => runSlits(true)}>run with hard wall</button>}
+        {id === 'slits' && navigate && <button className="lab-action" onClick={() => navigate('refine')}>refine hard-slit preset</button>}
       </div>}
       <div className="xp-notes">
         <p>{study.theory}</p>

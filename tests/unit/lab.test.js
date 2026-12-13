@@ -28,6 +28,18 @@ function snapshot() {
 }
 
 describe('notebook', () => {
+  it('stops both comparison waves at the last saveable instant', () => {
+    const s = snapshot();
+    s.time = 1e8 - s.dt;
+    const pair = makeComparison(s, potential('harmonic'));
+    pair.step(1);
+    const before = pair.state(0).real.slice();
+    expect(() => pair.step(1)).toThrow(/notebook range/);
+    expect(pair.state(0).time).toBe(1e8);
+    expect(pair.state(1).time).toBe(1e8);
+    expect(pair.state(0).real.every((v,i) => v === before[i])).toBe(true);
+  });
+
   it('round-trips complex samples, view and clock bit for bit', () => {
     const state = snapshot();
     state.imaginary[42] = -0;
@@ -35,6 +47,14 @@ describe('notebook', () => {
     expect(copy).toEqual(state);
     expect(Object.is(copy.imaginary[42], -0)).toBe(true);
     expect(copy.real).not.toBe(state.real);
+  });
+
+  it('validates the field at the saved instant and keeps the live time-step arithmetic', () => {
+    const s = { ...snapshot(), L:8.5, dtScale:0.081 };
+    expect(decodeState(encodeState(s)).dt).toBe(s.dtScale * (s.L/s.N) * (s.L/s.N));
+    const model = { ...s.model, id:'custom', source:'1/(t-0.25)' };
+    expect(() => encodeState({ ...s, model })).toThrow(/invalid potential/);
+    expect(() => encodeState({ ...s, note:'x'.repeat(16384) })).toThrow(/header/);
   });
 
   it('supports saved 3d experiment preparations and all potential families', () => {
@@ -53,7 +73,7 @@ describe('notebook', () => {
   });
   it('keeps hard boundaries distinct from periodic runs and rejects waves in excluded cells', () => {
     const state = { ...snapshot(), wave:'beam', model:{ ...potential('doubleSlit'),hardWall:true } };
-    expect(() => decodeState(encodeState(state))).toThrow(/wave inside wall/);
+    expect(() => encodeState(state)).toThrow(/wave inside wall/);
     const mask = modelAtTime(state);
     for (let i=0;i<mask.length;i++) if (mask[i]) state.real[i] = state.imaginary[i] = 0;
     const copy = decodeState(encodeState(state));
@@ -87,7 +107,16 @@ describe('notebook', () => {
       ...JSON.parse(decodeURIComponent(setupHash(state).slice(7))), model,
     })))).toThrow();
     state.real[123] = NaN;
-    expect(() => decodeState(encodeState(state))).toThrow(/probability/);
+    expect(() => encodeState(state)).toThrow(/probability/);
+  });
+  it('rejects a nonfinite sample on load even with a matching checksum', () => {
+    const data = encodeState(snapshot());
+    const view = new DataView(data);
+    view.setFloat64(data.byteLength - 8, NaN, true);
+    let hash = 2166136261;
+    for (const byte of new Uint8Array(data, 12)) hash = Math.imul(hash ^ byte, 16777619);
+    view.setUint32(8, hash, true);
+    expect(() => decodeState(data)).toThrow(/probability/);
   });
   it('distinguishes a restart link from a time-resolved file', () => {
     const state = snapshot();

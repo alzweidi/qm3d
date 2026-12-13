@@ -1,4 +1,5 @@
 import { initialConditions, modelAtTime } from './wave.js';
+import { MAX_TIME } from './clock.js';
 import { potentialModels } from '../physics/potentials.js';
 import { compilePotential } from '../physics/expression.js';
 import { calculateNorm } from '../physics/quantum.js';
@@ -56,7 +57,7 @@ function validate(meta) {
   for (const [key, [min, max]] of Object.entries({
     L: [4, 16], mass: [0.25, 5], dtScale: [0.001, 0.15], absorbFrac: [0, 0.3], absorbStrength: [0, 8],
     phase: [-180, 180], sigma: [0.15, 2], amp: [0.1, 3], densityScale: [0.4, 2], unitLength: [0.001, 1000],
-    time: [0, 1e8], remaining: [0, 224], fraction: [0.01, 0.95], section: [-0.5, 0.5],
+    time: [0, MAX_TIME], remaining: [0, 224], fraction: [0.01, 0.95], section: [-0.5, 0.5],
   })) out[key] = number(meta[key], min, max, key);
   for (const a of 'xyz') {
     out[a + '0'] = number(meta[a + '0'], -L / 2, L / 2, 'packet centre');
@@ -86,7 +87,7 @@ function validate(meta) {
   }
   out.model = validateModel(meta.model, L);
   check(Number.isInteger(out.remaining) && (!out.remaining || out.model.id === 'doubleSlit'), 'flight');
-  out.dt = dtScale * (L / N) ** 2;
+  out.dt = dtScale * (L / N) * (L / N);
   return out;
 }
 
@@ -98,11 +99,24 @@ function checksum(bytes) {
   for (const byte of bytes) hash = Math.imul(hash ^ byte, 16777619);
   return hash >>> 0;
 }
+// A successful save must also be readable. Validate before writing any bytes,
+// including the potential at the saved instant and hard-wall exclusions.
+function checkWave(config, real, imaginary) {
+  const probability = calculateNorm(real, imaginary, (config.L / config.N) ** 3);
+  check(Number.isFinite(probability) && probability <= 1.001 && (config.wave !== null || probability === 0), 'probability');
+  const field = modelAtTime(config);
+  if (config.model.hardWall)
+    check(!field.some((v, i) => v && (real[i] || imaginary[i])), 'wave inside wall');
+}
+
 export function encodeState({ real, imaginary, ...settings }) {
   const meta = { ...settings, version: settings.model?.hardWall ? 2 : 1 };
-  const { N } = validate(meta);
+  const config = validate(meta);
+  const { N } = config;
   check(real.length === N ** 3 && imaginary.length === real.length, 'wave size');
+  checkWave(config, real, imaginary);
   const header = new TextEncoder().encode(JSON.stringify(meta));
+  check(header.length < 16384, 'header');
   const buffer = new ArrayBuffer(12 + header.length + 16 * real.length);
   check(buffer.byteLength <= fileLimit, 'file size');
   const data = new DataView(buffer);
@@ -130,11 +144,7 @@ export function decodeState(buffer) {
     const values = config[key] = new Float64Array(size);
     for (let i = 0; i < size; i++, offset += 8) values[i] = data.getFloat64(offset, true);
   }
-  const probability = calculateNorm(config.real, config.imaginary, (config.L / config.N) ** 3);
-  check(Number.isFinite(probability) && probability <= 1.001 && (config.wave !== null || probability === 0), 'probability');
-  const field = modelAtTime(config);
-  if (config.model.hardWall)
-    check(!field.some((v, i) => v && (config.real[i] || config.imaginary[i])), 'wave inside wall');
+  checkWave(config, config.real, config.imaginary);
   return config;
 }
 
